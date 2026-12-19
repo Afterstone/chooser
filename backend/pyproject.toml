@@ -22,6 +22,7 @@ dev = [
     "prek>=0.6.1",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
+    "pytest-xdist>=3.9.0",
     "ruff>=0.17.8",
     "scipy>=1.18.1",
     "ty>=1.5.0",
@@ -61,7 +62,7 @@ skips = ["*_test.py", "*test_*.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["--strict-markers"]
+addopts = ["--strict-markers", "-n", "4"]
 markers = ["slow: statistical simulation tests"]
 
 [tool.coverage.run]
