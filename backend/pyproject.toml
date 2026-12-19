@@ -1,0 +1,64 @@
+[project]
+name = "chooser"
+version = "0.1.0"
+description = "Rank Candidates on several Axes through repeated A-or-B Comparisons"
+authors = [
+    { name = "afterstone", email = "invisiblex@gmail.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "numpy>=2.5.5",
+    "scipy>=1.18.1",
+]
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "bandit[toml]>=1.9.4",
+    "hypothesis>=6.177.1",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.8",
+    "ty>=1.5.0",
+]
+
+[tool.ruff]
+line-length = 160
+target-version = "py314"
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "B",    # Bugbear
+    "I",    # isort
+    "C90",  # McCabe complexity
+    "PERF", # Performance
+    "PL",   # pylint
+    "RUF",  # Ruff-specific rules
+    "ANN",  # type annotations
+]
+ignore = []
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = [
+    "PLR2004", # magic numbers are expected in test assertions
+]
+
+[tool.ruff.format]
+
+[tool.bandit]
+exclude_dirs = [".venv"]
+
+[tool.bandit.assert_used]
+skips = ["*_test.py", "*test_*.py"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers"]
+markers = ["slow: statistical simulation tests"]

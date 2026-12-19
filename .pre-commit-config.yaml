@@ -1,0 +1,29 @@
+# Backend hooks run the tools pinned in backend/uv.lock. Frontend hooks (oxlint, Prettier, tsc) are added with frontend/.
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --project backend ruff check --fix
+        language: system
+        types: [python]
+        files: ^backend/
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --project backend ruff format
+        language: system
+        types: [python]
+        files: ^backend/
+      - id: ty
+        name: ty
+        entry: uv run --project backend ty check --project backend
+        language: system
+        types: [python]
+        files: ^backend/
+        pass_filenames: false
+      - id: bandit
+        name: bandit
+        entry: uv run --project backend bandit -c backend/pyproject.toml -q
+        language: system
+        types: [python]
+        files: ^backend/
