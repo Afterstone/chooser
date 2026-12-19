@@ -20,7 +20,7 @@ A generic tool where a group ranks **Candidates** on several **Axes** at once by
 - The Facilitator configures Axes: name, **Prompt**, a label for each end, and an optional desirable end.
 - The Facilitator sets the minimum **Quota** and whether AI clustering is allowed, and adds Participants, which generates their links.
 - Participants join and record their **AI Consent**. The consent text names the configured AI provider.
-- Moving to Brainstorm is blocked until every added Participant has joined, or has been removed.
+- Advancing to Brainstorm is blocked until there is at least one Axis, at least one Participant contributes, and every added Participant, Facilitators included, has joined or been removed.
 
 ### 2. Brainstorm
 - Everyone writes Items privately and sees only their own.
@@ -30,7 +30,7 @@ A generic tool where a group ranks **Candidates** on several **Axes** at once by
 - Participants give ✅/❌ **Endorsements**. The Facilitator marks each Item **Accepted** or **Rejected**.
 - Authors and Facilitators can edit an Item. Editing clears its Endorsements and makes it pending again.
 - Rejected Items stay visible but greyed out and are left out of later Stages.
-- Advancing requires every Item to be decided. The Facilitator has an "accept all pending" button.
+- Advancing requires that no Item is Pending and that at least two Items are Accepted. The Facilitator has an "accept all Pending" button.
 
 ### 4. Clustering
 - The Facilitator can run AI clustering on Accepted Items:
@@ -41,7 +41,7 @@ A generic tool where a group ranks **Candidates** on several **Axes** at once by
 - Everyone can create, delete and rename **Clusters**, and drag Items between them. Concurrent edits are resolved by last write wins, and changes are pushed live.
 - Deleting a Cluster releases its Items. A Cluster that drops below two Items stops being a Cluster, and its remaining Item becomes standalone again.
 - An AI-suggested name stays until someone renames the Cluster. The Facilitator can re-run the AI.
-- When the Facilitator advances, the Clusters and the unclustered Items become the **Candidates**.
+- When the Facilitator advances, the Clusters and the unclustered Items become the **Candidates**. Advancing requires at least two Candidates.
 
 ### 5. Judging
 The interface of the Judging module is defined in [docs/design/judging.md](./docs/design/judging.md).
@@ -65,12 +65,17 @@ The interface of the Judging module is defined in [docs/design/judging.md](./doc
 - A Candidate that was Skipped in more than about 50% of its Comparisons on an Axis is drawn faded on views that use that Axis.
 
 ### Going back
+The interface of the Stage module is defined in [docs/design/stage.md](./docs/design/stage.md).
+
+Only a Facilitator can move an Experiment between Stages. **Advance** always moves exactly one Stage forward. **Go back** can jump to any earlier Stage, except that Setup can't be reached from Judging or Results.
+
 | From → to | Effect |
 |---|---|
-| Results → Judging | Safe, nothing is lost. |
-| Judging → any earlier Stage | **All Judgements are deleted**, after an explicit warning. |
-| Clustering → Review / Brainstorm | Safe. Clusters are kept, and new or edited Items come back unclustered. |
-| Review → Brainstorm | Safe. Endorsements and decisions on unchanged Items are kept. |
+| Results → Judging | Safe, nothing is lost: Judgements, Done marks and the Quota are kept. |
+| Judging or Results → Clustering or earlier | **All Judgements are deleted**, after an explicit warning. Done marks and the Quota are cleared, and the Quota is fixed again when Judging starts. |
+| Clustering → Review / Brainstorm / Setup | Safe. Clusters are kept, and new or edited Items come back unclustered. |
+| Review → Brainstorm / Setup | Safe. Endorsements and decisions on unchanged Items are kept. |
+| Brainstorm → Setup | Safe. Participants can be added or removed again, and new Participants must join before advancing. |
 
 ## Ranking
 
@@ -83,7 +88,7 @@ See [ADR 0001](./docs/adr/0001-pluggable-ranking-over-stored-judgements.md).
 - Each Axis is fitted independently. The model is refitted from the stored Judgements after every Judgement, and no model state is persisted.
 - Confidence is the expected Kendall-τ between the current ordering and orderings sampled from the model's posterior, from 0 to 1.
 - Skips add no ranking information but are counted per Candidate and Axis.
-- Every served Comparison and every Judgement is stored, with the strategy and version that chose the Comparison and timestamps, so history can be refitted and replayed offline.
+- Every served Comparison and every Judgement is stored, with the strategy and version that chose the Comparison and timestamps, so history can be refitted and replayed offline. Going back from Judging or Results to Clustering or earlier deletes them, because they were chosen for a set of Candidates that may change. The history that is kept is the one that reaches Results.
 
 ## AI clustering
 

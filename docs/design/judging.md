@@ -11,7 +11,7 @@ The design combines four drafts. It takes the single `turn` call from the "minim
 1. **Judging request handlers:** for Participant P on Axis X, show P's Outstanding Comparison or a new one, record P's Judgement, and set or clear P's Done mark. Every response also carries P's Quota progress and the Confidence of every Axis, for the tabs.
 2. **Facilitator dashboard:** each Participant's Quota progress and Done state, and each Axis's Confidence.
 3. **Results:** each Candidate's score and skip share per Axis, for the 1D lists and Matrices.
-4. **Stage module:** tells Judging when the Stage changes, inside the same transaction.
+4. **[Stage module](stage.md):** tells Judging when the Stage changes, inside the same transaction, and asks how many Judgements a Go back would delete, for its warning.
 5. **Simulation harness:** drives the whole stack on real storage, with a stepped clock and a seeded random source.
 
 ## Interface
@@ -20,10 +20,11 @@ The design combines four drafts. It takes the single `turn` call from the "minim
 ExperimentId = AxisId = str
 Stage = Literal["setup", "brainstorm", "review", "clustering", "judging", "results"]
 
+# chooser.events, shared with the Stage module
 @dataclass(frozen=True)
 class Event:
     """A notification only: it tells clients what to refetch."""
-    type: Literal["confidence_updated", "participant_status"]
+    type: Literal["stage_changed", "confidence_updated", "participant_status"]
     axis: AxisId | None = None
     participant: ParticipantId | None = None
 
@@ -42,7 +43,7 @@ class SetDone:
 class CandidateView:
     id: CandidateId
     name: str                           # the Cluster's name, or the Item's text
-    items: tuple[str, ...]              # a Cluster's Items; () for a single Item
+    items: tuple[str, ...]              # a Cluster's Accepted Items; () for a single Item
 
 @dataclass(frozen=True)
 class Shown:
@@ -114,6 +115,7 @@ class Judging:
     def dashboard(self, experiment: ExperimentId) -> Dashboard: ...
     def results(self, experiment: ExperimentId) -> tuple[AxisResult, ...]: ...
     def stage_changed(self, session: Session, experiment: ExperimentId, before: Stage, after: Stage) -> None: ...
+    def judgement_count(self, session: Session, experiment: ExperimentId) -> int: ...   # A, B and Skip, every Axis
 
 class JudgingError(Exception): ...
 class NotFound(JudgingError): ...           # unknown Experiment, Participant or Axis, or an Axis of another Experiment
@@ -147,10 +149,10 @@ class AlreadyJudged(JudgingError): ...      # a different outcome is already rec
   |---|---|
   | Clustering → Judging | Fix the Quota and strategy for each Axis. |
   | Judging ↔ Results | Nothing. |
-  | Judging or Results → any earlier Stage | Delete every served Comparison, Judgement, Done mark, Quota and strategy for the Experiment. |
+  | Judging or Results → Clustering or earlier | Delete every served Comparison, Judgement, Done mark, Quota and strategy for the Experiment. |
   | Any other change | Nothing. |
 
-  `stage_changed` runs inside the caller's session and never commits. The Stage change and its effect on Judging commit together, or not at all.
+  Which moves delete is `chooser.db.clears_judging`, shared with the Stage module so both delete on exactly the same moves. `stage_changed` runs inside the caller's session and never commits. The Stage change and its effect on Judging commit together, or not at all.
 - **Which calls work in which Stage:**
   - `turn` works only in Judging.
   - `dashboard` and `results` work in Judging and Results.
@@ -214,10 +216,8 @@ def dashboard(eid, me=Depends(facilitator)) -> Dashboard:
 def results(eid, me=Depends(participant)) -> tuple[AxisResult, ...]:
     return judging.results(eid)
 
-# Stage module, in its own transaction
-with Session(engine) as s, s.begin():
-    before = stages.move(s, eid, to=after)
-    judging.stage_changed(s, eid, before, after)
+# Stage module: Judging is its hook, called inside the Stage module's transaction
+stages = Stages(engine, hook=judging, publish=broadcaster.publish)
 
 # Simulation harness: the whole stack on real SQLite, deterministic
 events: list[Event] = []
@@ -237,10 +237,10 @@ for _ in range(rounds):
   - `axis_done`: (participant, axis).
 - **What it only reads:** the Experiment (Stage, Facilitator minimum Quota), Axis (name, Prompt), Candidate with its Cluster and Items, and Participant (name, whether they contribute). It never writes them.
 - **Turning rows into an `AxisLog`** ordered by `served_at`, and a `Pick` into a row.
-- **Transactions:** `BEGIN IMMEDIATE` for `turn`, and a plain `BEGIN` for reads. The engine only adds WAL mode and the busy timeout (`chooser.db.make_engine`).
+- **Transactions:** `BEGIN IMMEDIATE` for `turn`, and a plain `BEGIN` for reads, through `chooser.db.transaction`, shared with the Stage module. The engine only adds WAL mode and the busy timeout (`chooser.db.make_engine`).
 - **Checks:** the Stage, ownership, contributing, and idempotency.
 - **The Quota formula** and counting only contributing Participants.
-- **Building each `CandidateView`.**
+- **Building each `CandidateView`,** listing only a Cluster's Accepted Items, so it shows what the Stage module made the Candidate from.
 - **Results rules:** the 0.5 fade threshold, and ranking Candidates by mean.
 - **The `Fit` cache,** and publishing events only after commit.
 
@@ -255,7 +255,8 @@ for _ in range(rounds):
 
 ## Testing
 
-- Tests go through `turn`, `dashboard`, `results` and `stage_changed` only, on a real SQLite file. Table contents are never asserted on directly.
+- Tests go through `turn`, `dashboard`, `results`, `stage_changed` and `judgement_count` only, on a real SQLite file. Table contents are never asserted on directly.
+- Stages are moved only through the real Stage module, with `move_stage` and `advance_until` in `tests/builder.py`, so every Experiment is in a state the app can reach. `stage_changed` is called directly only to check that a rolled-back change deletes nothing.
 - **Hypothesis** generates interleavings of moves by several Participants across several Axes, including repeated and changed Judgements, and checks that:
   - no Participant ever has two Outstanding Comparisons on one Axis: what `turn` shows is either the Comparison it showed last, or one never shown before;
   - `turn` without a move, repeated, returns the same Comparison;

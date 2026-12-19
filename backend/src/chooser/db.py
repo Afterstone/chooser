@@ -1,16 +1,31 @@
-"""Shared tables and the SQLite engine. Only the columns the Judging module reads exist so far; the Stage module will own them."""
+"""Shared tables, the SQLite engine and transactions. Only the columns some module reads exist so far.
 
+The Stage module owns `experiment.stage`, `experiment.stage_revision` and `candidate`; the other tables belong to the modules that write them.
+"""
+
+from collections.abc import Generator
+from contextlib import contextmanager
+from datetime import datetime
 from typing import Any, Literal
 
 from sqlalchemy import Engine, String, event
-from sqlmodel import Field, SQLModel, create_engine
+from sqlmodel import Field, Session, SQLModel, create_engine
 
 type Stage = Literal["setup", "brainstorm", "review", "clustering", "judging", "results"]
+type Decision = Literal["pending", "accepted", "rejected"]
+
+JUDGING_STAGES: tuple[Stage, ...] = ("judging", "results")
+
+
+def clears_judging(before: Stage, after: Stage) -> bool:
+    """Whether a move deletes every Judgement and the Candidates: from Judging or Results to Clustering or earlier."""
+    return before in JUDGING_STAGES and after not in JUDGING_STAGES
 
 
 class Experiment(SQLModel, table=True):
     id: str = Field(primary_key=True)
     stage: Stage = Field(default="setup", sa_type=String)
+    stage_revision: int = 0
     minimum_quota: int = 0
 
 
@@ -27,6 +42,7 @@ class Participant(SQLModel, table=True):
     experiment_id: str = Field(foreign_key="experiment.id", index=True)
     name: str
     contributing: bool = True
+    joined_at: datetime | None = None
 
 
 class Cluster(SQLModel, table=True):
@@ -39,6 +55,8 @@ class Item(SQLModel, table=True):
     id: str = Field(primary_key=True)
     experiment_id: str = Field(foreign_key="experiment.id", index=True)
     text: str
+    created_at: datetime
+    decision: Decision = Field(default="pending", sa_type=String)
     cluster_id: str | None = Field(default=None, foreign_key="cluster.id")
 
 
@@ -65,3 +83,18 @@ def make_engine(url: str) -> Engine:
         cursor.close()
 
     return engine
+
+
+@contextmanager
+def transaction(engine: Engine, *, write: bool) -> Generator[Session]:
+    """A write takes SQLite's write lock before reading anything, so writes run one at a time; a read sees one snapshot.
+
+    BEGIN is issued here rather than trusting the engine's configuration, so this holds for any engine.
+    """
+    with engine.connect() as connection:
+        connection.execution_options(isolation_level="AUTOCOMMIT")  # stops the driver from issuing its own BEGIN
+        connection.exec_driver_sql("BEGIN IMMEDIATE" if write else "BEGIN")
+        with Session(bind=connection) as session:
+            yield session
+            session.flush()
+        connection.commit()
