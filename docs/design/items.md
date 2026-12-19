@@ -91,7 +91,7 @@ class Items:
 
 class ItemsError(Exception):
     view: ItemsView                    # fresh, so the screen renders straight from the error body
-class NotFound(ItemsError): ...        # an unknown Item, another Experiment's, or one the caller can't see in this Stage
+class NotFound(ItemsError): ...        # an unknown Item, another Experiment's, or one the caller can't see in this Stage; for Delete, only another Experiment's
 class NotAllowed(ItemsError): ...      # the caller's role or authorship doesn't allow it
 class WrongStage(ItemsError): ...      # the change isn't allowed in the current Stage
 class StaleItem(ItemsError): ...       # an Item's revision has moved past the one sent
@@ -129,7 +129,7 @@ The `can_*` flags are computed by the same function that `change` checks, so a b
   10. commits, then publishes, unless nothing changed.
 
   Every refusal is raised before anything is written, and carries a view built in the same transaction. Any exception rolls everything back and publishes nothing.
-- **Visibility comes before authorship.** In Setup and Brainstorm, another person's Item, or one whose author was removed, raises `NotFound`, exactly like an Item that doesn't exist. A refusal therefore never confirms that a hidden Item exists. A Facilitator can't edit an author-less Item until Review.
+- **Visibility comes before authorship.** In Setup and Brainstorm, another person's Item, or one whose author was removed, is treated exactly like an Item that doesn't exist: an `Edit` raises `NotFound`, and a `Delete` is a no-op, as for an Item already gone. A response therefore never confirms that a hidden Item exists. A Facilitator can't edit an author-less Item until Review.
 - **`view` works in every Stage.** From Review onwards it shows every Item. After Review every `can_*` is false, and the Clustering screen can still use the view read-only.
 - **"What you saw" is the concurrency rule.** `Edit`, `Endorse` and `Decide` carry a `Seen`. If a stored revision differs, the change raises `StaleItem` with the fresh view, which shows the new text. So:
   - a Facilitator never Accepts or Rejects text they haven't seen;
@@ -147,7 +147,7 @@ The `can_*` flags are computed by the same function that `change` checks, so a b
   - a `Write` whose text equals, ignoring case, one of the caller's own Items: a double click or a retry, with no idempotency key;
   - an `Endorse` with the value already stored, or a withdrawal with none stored;
   - a `Decide` with no Items, or where every Item already has the decision, even with stale revisions;
-  - a `Delete` of an Item that is already gone. A `Delete` of another Experiment's Item still raises `NotFound`.
+  - a `Delete` of an Item that is already gone, or that the caller can't see, which in Brainstorm looks the same. A `Delete` of another Experiment's Item still raises `NotFound`.
 - **Validation:** text has `\r\n` turned into `\n`, is trimmed, must be 1 to `MAX_TEXT` characters, and is stored that way. Line breaks inside the text are kept.
 - **Authorship never leaves the module** ([ADR 0002](../adr/0002-authorship-is-never-revealed.md)):
   - `author_id` is read only to compute `mine`, `can_edit`, `can_delete`, visibility, and the authorship checks.
@@ -177,8 +177,8 @@ The `can_*` flags are computed by the same function that `change` checks, so a b
 | Error | When | HTTP |
 |---|---|---|
 | `UnknownLink` (Setup's) | The actor is gone when reloaded | 401 |
-| `NotAllowed` | `Write` or `Endorse` from someone who doesn't contribute; `Decide` from someone who isn't a Facilitator; `Edit` by someone who is neither the author nor a Facilitator; `Delete` by anyone but the author | 403 |
-| `NotFound` | An unknown Item, another Experiment's, or one the caller can't see in this Stage | 404 |
+| `NotAllowed` | `Write` or `Endorse` from someone who doesn't contribute; `Decide` from someone who isn't a Facilitator; `Edit` by someone who is neither the author nor a Facilitator. `Delete` never raises it: in Brainstorm, the only Items a caller can see are their own | 403 |
+| `NotFound` | An unknown Item, another Experiment's, or one the caller can't see in this Stage. For `Delete`, only another Experiment's | 404 |
 | `WrongStage` | A change outside the Stages in the table above, such as `Write` or `Delete` in Review | 409 |
 | `StaleItem` | A `Seen` revision is out of date | 409 |
 | `Invalid` | Text is empty or too long, with `problems` | 422 |
@@ -239,11 +239,12 @@ const acceptAll = () => post(`/e/${eid}/decisions`, {
 # Clusters and the Stage column stay direct writes until Clustering exists.
 def arrange(engine, *, items=("x", "y", "z"), clusters=None, decisions=None, authors=None, stage="clustering", ...) -> Mapping[str, Me]:
     people = ...                                                   # the Setup part, as today
+    by_id = sorted(people.values(), key=lambda me: me.participant)
     seconds = count()
     module = Items(engine, lambda _e, _ev: None, lambda: T0 + timedelta(seconds=next(seconds)),
                    new_id=lambda text: f"i-{text}")                # keeps today's ids, and Items one second apart
-    writer = next(me for me in people.values() if me.contributing and me.joined)
-    facilitator = next(me for me in people.values() if me.facilitator and me.joined)
+    writer = next(me for me in by_id if me.contributing)           # the first Contributor by id. With none, there are no Items
+    facilitator = next(me for me in by_id if me.facilitator)       # Items doesn't check who has joined
     _set_stage(engine, experiment, "brainstorm")                   # direct: not_joined would block a real Advance
     for text in (*items, *(t for ts in (clusters or {}).values() for t in ts)):
         module.change(people.get((authors or {}).get(text, ""), writer), Write(text))
@@ -257,7 +258,7 @@ def arrange(engine, *, items=("x", "y", "z"), clusters=None, decisions=None, aut
     return people
 ```
 
-`new_id` gets the Item's text as its hint, so `i-<text>` keeps today's ids and the existing Judging and Stage tests keep working. `add_item(engine, text, author=…)` uses the same steps: Brainstorm, `Write`, Review, `Decide`, then back to the saved Stage. Tests that need an author-less Item write it and then remove its author through Setup.
+`new_id` gets the Item's text as its hint, so `i-<text>` keeps today's ids and the existing Judging and Stage tests keep working. An Experiment arranged with no Contributor, such as Stage's `no_contributor` blocker case, has no Items, because no one could write them. `add_item(engine, text, author=…)` uses the same steps: Brainstorm, `Write`, Review, `Decide`, then back to the saved Stage. Its Item is created at `T0`, as before. Tests that need an author-less Item write it and then remove its author through Setup.
 
 ## Hidden behind the interface
 
@@ -306,7 +307,7 @@ The `chooser.db` docstring, which says `item.author_id` was added early for Brai
   - every `can_*` flag the view shows as true is accepted by an immediate `change`, apart from staleness;
   - `view(me)` after a change equals what `change` returned.
 - **By example:**
-  - every error mode, and `NotFound` for another person's Item in Brainstorm, the same as for an unknown id;
+  - every error mode, and, for another person's Item in Brainstorm, an `Edit` raising `NotFound` and a `Delete` changing nothing, the same as for an unknown id;
   - the edit cascade: revision, Pending, Endorsements gone, `cluster_id` cleared; and a Rejected Item keeping its `cluster_id`;
   - "accept all Pending" with an Item edited between render and click: nothing decided, and the fresh view shows the new text;
   - Endorsement counts, withdrawing, and endorsing after an edit raising `StaleItem`;
