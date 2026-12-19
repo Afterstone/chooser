@@ -8,6 +8,7 @@ authors = [
 requires-python = ">=3.14"
 dependencies = [
     "numpy>=2.5.5",
+    "sqlmodel>=0.0.51",
 ]
 
 [build-system]
