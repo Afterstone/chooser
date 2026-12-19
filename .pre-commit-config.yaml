@@ -1,4 +1,5 @@
-# Backend hooks run the tools pinned in backend/uv.lock. Frontend hooks (oxlint, Prettier, tsc) are added with frontend/.
+# Backend hooks run the tools pinned in backend/uv.lock. Frontend hooks (oxlint, Prettier, tsc) are in frontend/.pre-commit-config.yaml,
+# a prek workspace project, so they run inside frontend/.
 repos:
   - repo: local
     hooks:
