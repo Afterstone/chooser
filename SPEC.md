@@ -75,13 +75,13 @@ A generic tool where a group ranks **Candidates** on several **Axes** at once by
 See [ADR 0001](./docs/adr/0001-pluggable-ranking-over-stored-judgements.md).
 
 - Strategies can be swapped behind a Python `Protocol`. The interface is defined in [docs/design/ranking.md](./docs/design/ranking.md).
-- The first strategy is **Bayesian Bradley-Terry** (Gaussian prior) with active pair selection. A second strategy, **Uniform random** (random Comparisons, the same Bradley-Terry scoring), is the baseline for the simulation harness.
-  - Work is shared across Participants: each person's next pair is chosen using the group model.
+- The first strategy is **Bayesian Bradley-Terry** (Gaussian prior) with active Comparison selection. A second strategy, **Uniform random** (random Comparisons, the same Bradley-Terry scoring), is the baseline for the simulation harness.
+  - Work is shared across Participants: each person's next Comparison is chosen using the group model.
   - A small amount of deliberate overlap is kept so disagreement can be measured later.
 - Each Axis is fitted independently. The model is refitted from the stored Judgements after every Judgement, and no model state is persisted.
 - Confidence is the expected Kendall-τ between the current ordering and orderings sampled from the model's posterior, from 0 to 1.
 - Skips add no ranking information but are counted per Candidate and Axis.
-- Every served Comparison and every Judgement is stored, with the strategy and version that chose the pair and timestamps, so history can be refitted and replayed offline.
+- Every served Comparison and every Judgement is stored, with the strategy and version that chose the Comparison and timestamps, so history can be refitted and replayed offline.
 
 ## AI clustering
 
@@ -130,14 +130,14 @@ See [ADR 0003](./docs/adr/0003-exports-rendered-in-browser.md).
   - `scores.csv`
 
 ### Quality
-- **pre-commit:** ruff (lint and format), ty, Bandit, oxlint (type-aware), Prettier, `tsc --noEmit`.
+- **Git hooks**, run with [prek](https://github.com/j178/prek) (a dev dependency in `backend/`) from `.pre-commit-config.yaml`: ruff (lint and format), ty, Bandit, oxlint (type-aware), Prettier, `tsc --noEmit`.
 - **GitHub Actions** (on pull requests and pushes to main):
-  - `pre-commit run --all-files`
+  - `uv run --project backend prek run --all-files`
   - pytest with Hypothesis, with a 90% backend coverage gate
   - Vitest; frontend coverage is reported but not enforced
   - Playwright end-to-end tests, including a full multi-person meeting (one Facilitator and several Participants through every Stage)
   - Dependency audit with both `uvx pip-audit` and `uv audit` (preview). pip-audit is dropped once `uv audit` is stable.
-- A ranking simulation harness (made-up true scores and noisy simulated Participants) checks that each strategy recovers the true order, for example τ ≥ 0.8 within 10 Judgements per Participant for 10 closely spaced Candidates (see [docs/design/ranking.md](./docs/design/ranking.md#testing)). The same harness can later replay real Experiments.
+- A ranking simulation harness (made-up true scores and noisy simulated Participants) checks that each production strategy recovers the true order and beats the baseline strategies, for example a mean τ ≥ 0.8 within 10 Judgements per Participant for 10 closely spaced Candidates (see [docs/design/ranking.md](./docs/design/ranking.md#testing)). The same harness can later replay real Experiments.
 
 ## Out of scope for v1
 

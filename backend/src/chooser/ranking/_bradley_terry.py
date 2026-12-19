@@ -1,5 +1,6 @@
-"""Bayesian Bradley-Terry scoring shared by the strategies. Private to the ranking module."""
+"""Bayesian Bradley-Terry scoring and Comparison picking shared by the strategies. Private to the ranking module."""
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -12,13 +13,28 @@ from .log import AxisLog, CandidateId, ParticipantId
 from .strategy import Pick, Score
 
 PRIOR_VARIANCE = 1.0
+DEFAULT_OUTSTANDING_TTL = timedelta(minutes=2)
+DEFAULT_OVERLAP_RATE = 0.1
+_MIN_CANDIDATES = 2  # a Comparison, and an ordering, needs two Candidates
 _NEWTON_STEPS = 50
 _TOLERANCE = 1e-9
 _CONFIDENCE_SAMPLES = 200
 
+type _CandidateComparison = tuple[CandidateId, CandidateId]
+
+
+def default_quota(n_candidates: int) -> int:
+    return math.ceil(math.sqrt(n_candidates * (n_candidates - 1) / 2))
+
+
+def win_probability(score_difference: np.ndarray | float) -> np.ndarray:
+    """Bradley-Terry odds that the first Candidate is chosen, given s_first - s_second."""
+    return 1.0 / (1.0 + np.exp(-np.asarray(score_difference)))
+
 
 @dataclass(frozen=True)
 class _Posterior:
+    index: Mapping[CandidateId, int]
     mean: np.ndarray
     covariance: np.ndarray
 
@@ -26,36 +42,30 @@ class _Posterior:
 def _laplace_posterior(log: AxisLog) -> _Posterior:
     """MAP estimate of P(winner beats loser) = sigmoid(s_winner - s_loser) under a N(0, PRIOR_VARIANCE) prior."""
     index = {c: i for i, c in enumerate(log.candidates)}
-    winners, losers = [], []
-    for s in log.served:
-        if s.outcome == "a":
-            winners.append(index[s.a])
-            losers.append(index[s.b])
-        elif s.outcome == "b":
-            winners.append(index[s.b])
-            losers.append(index[s.a])
-    w, lo = np.array(winners, dtype=int), np.array(losers, dtype=int)
+    answered = [s for s in log.served if s.answered]
+    winners = np.array([index[s.a if s.outcome == "a" else s.b] for s in answered], dtype=int)
+    losers = np.array([index[s.b if s.outcome == "a" else s.a] for s in answered], dtype=int)
     n = len(log.candidates)
     prior_precision = np.eye(n) / PRIOR_VARIANCE
 
-    s = np.zeros(n)
+    scores = np.zeros(n)
     hessian = prior_precision
     for _ in range(_NEWTON_STEPS):
-        p = 1.0 / (1.0 + np.exp(-(s[w] - s[lo])))
-        gradient = -prior_precision @ s
-        np.add.at(gradient, w, 1.0 - p)
-        np.add.at(gradient, lo, -(1.0 - p))
-        curvature = p * (1.0 - p)
+        p_win = win_probability(scores[winners] - scores[losers])
+        gradient = -prior_precision @ scores
+        np.add.at(gradient, winners, 1.0 - p_win)
+        np.add.at(gradient, losers, -(1.0 - p_win))
+        curvature = p_win * (1.0 - p_win)
         hessian = prior_precision.copy()
-        np.add.at(hessian, (w, w), curvature)
-        np.add.at(hessian, (lo, lo), curvature)
-        np.add.at(hessian, (w, lo), -curvature)
-        np.add.at(hessian, (lo, w), -curvature)
+        np.add.at(hessian, (winners, winners), curvature)
+        np.add.at(hessian, (losers, losers), curvature)
+        np.add.at(hessian, (winners, losers), -curvature)
+        np.add.at(hessian, (losers, winners), -curvature)
         step = np.linalg.solve(hessian, gradient)
-        s = s + step
+        scores = scores + step
         if np.max(np.abs(step), initial=0.0) < _TOLERANCE:
             break
-    return _Posterior(mean=s, covariance=np.linalg.inv(hessian))
+    return _Posterior(index=index, mean=scores, covariance=np.linalg.inv(hessian))
 
 
 @dataclass(frozen=True)
@@ -64,6 +74,7 @@ class BradleyTerryFit:
     strategy: str
     version: str
     outstanding_ttl: timedelta
+    overlap_rate: float
     active: bool
 
     @cached_property
@@ -72,7 +83,7 @@ class BradleyTerryFit:
 
     @cached_property
     def confidence(self) -> float:
-        if len(self.log.candidates) < 2:  # noqa: PLR2004 - ordering needs two Candidates
+        if len(self.log.candidates) < _MIN_CANDIDATES:
             return 1.0
         post = self._posterior
         rng = np.random.default_rng(int(self.log.fingerprint()[:16], 16))
@@ -84,34 +95,42 @@ class BradleyTerryFit:
         return float(np.clip(tau.mean(), 0.0, 1.0))
 
     def next_comparison(self, p: ParticipantId, now: datetime, rng: np.random.Generator) -> Pick | None:
-        if len(self.log.candidates) < 2:  # noqa: PLR2004 - a Comparison needs two Candidates
+        if len(self.log.candidates) < _MIN_CANDIDATES:
             return None
-        outstanding = self.log.outstanding(now, self.outstanding_ttl)
-        for s in outstanding:
-            if s.participant == p:
-                return Pick(a=s.a, b=s.b, strategy=s.strategy, version=s.version, reuse=s.id)
-        taken = {frozenset((s.a, s.b)) for s in outstanding}
-        taken |= {frozenset((s.a, s.b)) for s in self.log.served if s.participant == p and s.outcome == "skip"}
-        pairs = list(combinations(self.log.candidates, 2))
-        free = [pair for pair in pairs if frozenset(pair) not in taken] or pairs
-        a, b = self._most_informative(free, rng) if self.active else free[rng.integers(len(free))]
+        own_outstanding = self.log.outstanding_for(p)
+        if own_outstanding is not None:
+            return Pick(a=own_outstanding.a, b=own_outstanding.b, strategy=own_outstanding.strategy, version=own_outstanding.version, reuse=own_outstanding.id)
+        skipped = {s.candidates for s in self.log.skipped_by(p)}
+        put_before = {s.candidates for s in self.log.put_to(p)} - skipped
+        outstanding_for_others = {s.candidates for s in self.log.outstanding(now, self.outstanding_ttl)}
+        candidate_comparisons = list(combinations(self.log.candidates, 2))
+
+        def allowed(excluded: set[frozenset[CandidateId]], within: set[frozenset[CandidateId]] | None = None) -> list[_CandidateComparison]:
+            return [c for c in candidate_comparisons if frozenset(c) not in excluded and (within is None or frozenset(c) in within)]
+
+        choices = next(
+            choices for excluded in (outstanding_for_others | put_before | skipped, put_before | skipped, skipped, set()) if (choices := allowed(excluded))
+        )
+        overlap = allowed(outstanding_for_others | put_before | skipped, within={s.candidates for s in self.log.judged_by_others(p)})
+        if overlap and rng.random() < self.overlap_rate:
+            choices = overlap
+        a, b = self._most_informative(choices, rng) if self.active else choices[rng.integers(len(choices))]
         if rng.random() < 0.5:  # noqa: PLR2004 - fair coin for which Candidate is shown first
             a, b = b, a
         return Pick(a=a, b=b, strategy=self.strategy, version=self.version)
 
-    def _most_informative(self, pairs: list[tuple[CandidateId, CandidateId]], rng: np.random.Generator) -> tuple[CandidateId, CandidateId]:
+    def _most_informative(self, choices: list[_CandidateComparison], rng: np.random.Generator) -> _CandidateComparison:
         """Expected information from one Judgement, approximately p(1 - p) * Var(s_i - s_j). Ties broken at random."""
         post = self._posterior
-        index = {c: k for k, c in enumerate(self.log.candidates)}
-        i = np.array([index[a] for a, _ in pairs])
-        j = np.array([index[b] for _, b in pairs])
-        p = 1.0 / (1.0 + np.exp(-(post.mean[i] - post.mean[j])))
+        i = np.array([post.index[a] for a, _ in choices])
+        j = np.array([post.index[b] for _, b in choices])
+        p_win = win_probability(post.mean[i] - post.mean[j])
         variance = post.covariance[i, i] + post.covariance[j, j] - 2 * post.covariance[i, j]
-        gain = p * (1.0 - p) * variance
+        gain = p_win * (1.0 - p_win) * variance
         best = np.flatnonzero(gain >= gain.max() - 1e-12)
-        return pairs[best[rng.integers(len(best))]]
+        return choices[best[rng.integers(len(best))]]
 
     @property
     def scores(self) -> Mapping[CandidateId, Score]:
         post = self._posterior
-        return {c: Score(mean=float(post.mean[i]), variance=float(post.covariance[i, i])) for i, c in enumerate(self.log.candidates)}
+        return {c: Score(mean=float(post.mean[i]), variance=float(post.covariance[i, i])) for c, i in post.index.items()}

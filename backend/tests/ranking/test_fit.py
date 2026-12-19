@@ -38,11 +38,18 @@ def test_skips_never_move_scores(strategy: RankingStrategy, log: AxisLog) -> Non
 
 
 @given(log=axis_logs(min_candidates=0))
-def test_confidence_is_between_zero_and_one_and_the_same_on_every_refit(strategy: RankingStrategy, log: AxisLog) -> None:
-    first, again = strategy.fit(log).confidence, strategy.fit(log).confidence
+def test_scores_are_the_same_on_every_refit(strategy: RankingStrategy, log: AxisLog) -> None:
+    assert strategy.fit(log).scores == strategy.fit(log).scores
 
-    assert 0.0 <= first <= 1.0
-    assert first == again
+
+@given(log=axis_logs(min_candidates=0))
+def test_confidence_is_between_zero_and_one(strategy: RankingStrategy, log: AxisLog) -> None:
+    assert 0.0 <= strategy.fit(log).confidence <= 1.0
+
+
+@given(log=axis_logs(min_candidates=0))
+def test_confidence_is_the_same_on_every_refit(strategy: RankingStrategy, log: AxisLog) -> None:
+    assert strategy.fit(log).confidence == strategy.fit(log).confidence
 
 
 @pytest.mark.parametrize("candidates", [(), ("x",)], ids=["none", "one"])

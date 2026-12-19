@@ -1,7 +1,6 @@
-import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Protocol
 
 import numpy as np
@@ -51,8 +50,5 @@ class RankingStrategy(Protocol):
     def fit(self, log: AxisLog) -> Fit: ...
 
 
-DEFAULT_OUTSTANDING_TTL = timedelta(minutes=2)
-
-
-def default_quota(n_candidates: int) -> int:
-    return math.ceil(math.sqrt(n_candidates * (n_candidates - 1) / 2))
+class ForeignDataError(Exception):
+    """Raised by `fit` when a strategy that doesn't accept foreign data is given Comparisons another strategy chose."""

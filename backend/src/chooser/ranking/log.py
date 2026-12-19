@@ -1,5 +1,6 @@
 import hashlib
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Literal
@@ -24,6 +25,16 @@ class Served:
     outcome: Outcome | None = None
     judged_at: datetime | None = None
 
+    @property
+    def candidates(self) -> frozenset[CandidateId]:
+        """The two Candidates, regardless of which was shown as a."""
+        return frozenset((self.a, self.b))
+
+    @property
+    def answered(self) -> bool:
+        """Judged A or B. A Skip is not an answer."""
+        return self.outcome in ("a", "b")
+
 
 @dataclass(frozen=True)
 class AxisLog:
@@ -41,11 +52,14 @@ class AxisLog:
                 raise ValueError(f"Comparison {s.id} compares a Candidate with itself")
             if (s.outcome is None) != (s.judged_at is None):
                 raise ValueError(f"Comparison {s.id} must have both an outcome and judged_at, or neither")
+        for earlier, later in zip(self.served, self.served[1:], strict=False):
+            if later.served_at < earlier.served_at:
+                raise ValueError(f"Comparison {later.id} is served before {earlier.id} but comes after it")
 
     def answered_count(self, p: ParticipantId) -> int:
-        return sum(1 for s in self.served if s.participant == p and s.outcome in ("a", "b"))
+        return sum(1 for s in self.put_to(p) if s.answered)
 
-    def skip_share(self) -> dict[CandidateId, float]:
+    def skip_share(self) -> Mapping[CandidateId, float]:
         judged = dict.fromkeys(self.candidates, 0)
         skipped = dict.fromkeys(self.candidates, 0)
         for s in self.served:
@@ -73,3 +87,15 @@ class AxisLog:
 
     def outstanding(self, now: datetime, ttl: timedelta) -> tuple[Served, ...]:
         return tuple(s for s in self.served if s.outcome is None and now - s.served_at < ttl)
+
+    def outstanding_for(self, p: ParticipantId) -> Served | None:
+        return next((s for s in reversed(self.put_to(p)) if s.outcome is None), None)
+
+    def put_to(self, p: ParticipantId) -> tuple[Served, ...]:
+        return tuple(s for s in self.served if s.participant == p)
+
+    def skipped_by(self, p: ParticipantId) -> tuple[Served, ...]:
+        return tuple(s for s in self.put_to(p) if s.outcome == "skip")
+
+    def judged_by_others(self, p: ParticipantId) -> tuple[Served, ...]:
+        return tuple(s for s in self.served if s.participant != p and s.answered)
