@@ -99,7 +99,7 @@ A **Judgement** stating that the **Comparison** can't be meaningfully answered.
 _Avoid_: Pass, abstain, tie
 
 **Quota**:
-The minimum number of **Judgements** each **Participant** must give on each **Axis**, fixed when **Judging** starts: suggested by the ranking method, but never below the minimum set by the **Facilitator**.
+The minimum number of answered **Judgements** (A or B; a **Skip** does not count) each **Participant** must give on each **Axis**, fixed when **Judging** starts: suggested by the ranking method, but never below the minimum set by the **Facilitator**.
 _Avoid_: Target, budget, limit
 
 **Confidence**:

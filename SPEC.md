@@ -50,7 +50,8 @@ A generic tool where a group ranks **Candidates** on several **Axes** at once by
 - Comparisons are served without limit. Participants can mark themselves Done for an Axis, and can come back to it until Results.
 - The Quota is fixed when Judging starts: the larger of the ranking strategy's suggestion (default ⌈√(n(n−1)/2)⌉ for n Candidates) and the Facilitator's minimum. Not meeting the Quota does not block advancing.
 - **Confidence** is calculated per Axis and is separate from the Quota.
-- Participants see, for each Axis, their own Judgement count against the Quota and the group's Confidence.
+- Only A and B Judgements count toward the Quota. Skips do not.
+- Participants see, for each Axis, their own count of answered Judgements against the Quota and the group's Confidence.
 - Facilitators see each Participant's Quota progress and Done state, and the Confidence for each Axis.
 - Moving to Results is always done by hand.
 
@@ -73,14 +74,8 @@ A generic tool where a group ranks **Candidates** on several **Axes** at once by
 
 See [ADR 0001](./docs/adr/0001-pluggable-ranking-over-stored-judgements.md).
 
-- Strategies can be swapped behind a Python `Protocol`:
-  - `fit(candidates, judgements) -> Model`
-  - `Model.scores() -> {candidate: (mean, variance)}`
-  - `Model.confidence() -> float`
-  - `next_comparison(model, participant, history) -> (a, b) | None`
-  - `suggested_quota(n_candidates, n_participants) -> int`
-  - `accepts_foreign_data: bool`
-- The first strategy is **Bayesian Bradley-Terry** (Gaussian prior) with active pair selection.
+- Strategies can be swapped behind a Python `Protocol`. The interface is defined in [docs/design/ranking.md](./docs/design/ranking.md).
+- The first strategy is **Bayesian Bradley-Terry** (Gaussian prior) with active pair selection. A second strategy, **Uniform random** (random Comparisons, the same Bradley-Terry scoring), is the baseline for the simulation harness.
   - Work is shared across Participants: each person's next pair is chosen using the group model.
   - A small amount of deliberate overlap is kept so disagreement can be measured later.
 - Each Axis is fitted independently. The model is refitted from the stored Judgements after every Judgement, and no model state is persisted.
