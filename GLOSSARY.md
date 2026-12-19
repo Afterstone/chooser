@@ -90,6 +90,10 @@ The **Facilitator**'s final decision that an **Item** is left out of the rest of
 A single "A or B?" question about two **Candidates** on one **Axis**, put to one **Participant**.
 _Avoid_: Matchup, pair, duel
 
+**Outstanding**:
+A **Comparison** that has been put to a **Participant** but not yet answered.
+_Avoid_: Open, pending, unanswered
+
 **Judgement**:
 A **Participant**'s answer to a **Comparison**: A, B, or **Skip**.
 _Avoid_: Vote, answer, response
