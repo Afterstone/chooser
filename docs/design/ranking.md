@@ -100,7 +100,7 @@ class ForeignDataError(Exception): ...
 
 ### Ordering constraint
 
-For a given Axis, the caller runs "build `AxisLog` → `fit` → `next_comparison` → insert `Served` (unless `reuse` is set)" as one serialised step, using a lock per (Experiment, Axis) or `BEGIN IMMEDIATE`. Without it, two Participants asking at the same moment can be served the same Comparison. The module documents this rule but can't enforce it.
+For a given Axis, the caller runs "build `AxisLog` → `fit` → `next_comparison` → insert `Served` (unless `reuse` is set)" as one serialised step, using a lock per (Experiment, Axis) or `BEGIN IMMEDIATE`. Without it, two Participants asking at the same moment can be served the same Comparison. The module documents this rule but can't enforce it. The [Judging module](judging.md) enforces it.
 
 ### Error modes
 

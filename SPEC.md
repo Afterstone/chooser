@@ -44,6 +44,8 @@ A generic tool where a group ranks **Candidates** on several **Axes** at once by
 - When the Facilitator advances, the Clusters and the unclustered Items become the **Candidates**.
 
 ### 5. Judging
+The interface of the Judging module is defined in [docs/design/judging.md](./docs/design/judging.md).
+
 - The set of Candidates is locked.
 - Participants switch freely between tabs, one per Axis. The current Axis and its Prompt are always shown clearly.
 - Each Comparison is answered with A, B or **Skip**. A Cluster is shown as its name, with its Items in a collapsed list that can be expanded.
