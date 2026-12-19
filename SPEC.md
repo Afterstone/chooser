@@ -1,0 +1,149 @@
+# Chooser v1 Specification
+
+Terminology follows [GLOSSARY.md](./GLOSSARY.md). Key decisions are recorded in [docs/adr/](./docs/adr/).
+
+## Purpose
+
+A generic tool where a group ranks **Candidates** on several **Axes** at once by answering repeated A-or-B **Comparisons**, and sees the combined group result as 1D rankings and 2D **Matrices**. v1 is designed for **live meetings**, run from one laptop and shared over the company network.
+
+## People and access
+
+- No accounts. Every person in an **Experiment** has one personal, secret link.
+- **Facilitator** is a role on a **Participant**. An Experiment may have several Facilitators. Facilitators take part by default and can opt out of contributing.
+- A home page ([ADR 0004](./docs/adr/0004-localhost-home-and-link-based-access.md)), which only answers on localhost, is used to create and list Experiments and **Templates**. Creating an Experiment returns its creator's Facilitator link. The host also joins through a link.
+- Participants are added, and can be removed, only during **Setup**. They can drop out and rejoin with their link at any time, in any Stage.
+- Item authorship is stored only so authors can see and edit their own Items. It is never shown to anyone, including Facilitators, and never exported ([ADR 0002](./docs/adr/0002-authorship-is-never-revealed.md)).
+
+## Stages
+
+### 1. Setup (lobby)
+- The Facilitator configures Axes: name, **Prompt**, a label for each end, and an optional desirable end.
+- The Facilitator sets the minimum **Quota** and whether AI clustering is allowed, and adds Participants, which generates their links.
+- Participants join and record their **AI Consent**. The consent text names the configured AI provider.
+- Moving to Brainstorm is blocked until every added Participant has joined, or has been removed.
+
+### 2. Brainstorm
+- Everyone writes Items privately and sees only their own.
+
+### 3. Review
+- All Items are visible to everyone, along with their status.
+- Participants give ✅/❌ **Endorsements**. The Facilitator marks each Item **Accepted** or **Rejected**.
+- Authors and Facilitators can edit an Item. Editing clears its Endorsements and makes it pending again.
+- Rejected Items stay visible but greyed out and are left out of later Stages.
+- Advancing requires every Item to be decided. The Facilitator has an "accept all pending" button.
+
+### 4. Clustering
+- The Facilitator can run AI clustering on Accepted Items:
+  - The remote backend can be used only if every Participant gave AI Consent.
+  - The local backend can always be used, if one is configured.
+  - Otherwise clustering is done by hand.
+  - The Facilitator sees the consent count, never who declined.
+- Everyone can create, delete and rename **Clusters**, and drag Items between them. Concurrent edits are resolved by last write wins, and changes are pushed live.
+- Deleting a Cluster releases its Items. A Cluster that drops below two Items stops being a Cluster, and its remaining Item becomes standalone again.
+- An AI-suggested name stays until someone renames the Cluster. The Facilitator can re-run the AI.
+- When the Facilitator advances, the Clusters and the unclustered Items become the **Candidates**.
+
+### 5. Judging
+- The set of Candidates is locked.
+- Participants switch freely between tabs, one per Axis. The current Axis and its Prompt are always shown clearly.
+- Each Comparison is answered with A, B or **Skip**. A Cluster is shown as its name, with its Items in a collapsed list that can be expanded.
+- Comparisons are served without limit. Participants can mark themselves Done for an Axis, and can come back to it until Results.
+- The Quota is fixed when Judging starts: the larger of the ranking strategy's suggestion (default ⌈√(n(n−1)/2)⌉ for n Candidates) and the Facilitator's minimum. Not meeting the Quota does not block advancing.
+- **Confidence** is calculated per Axis and is separate from the Quota.
+- Participants see, for each Axis, their own Judgement count against the Quota and the group's Confidence.
+- Facilitators see each Participant's Quota progress and Done state, and the Confidence for each Axis.
+- Moving to Results is always done by hand.
+
+### 6. Results
+- Tab 1 shows a ranked 1D list for each Axis. Tab 2 shows a grid with one Matrix for every pair of Axes. Any view can be enlarged.
+- Each Candidate on a Matrix is drawn as a colored point with an uncertainty ellipse.
+- Quadrant lines sit at the median, labeled as relative to the other Candidates.
+- When both Axes of a Matrix have a desirable end, quadrants are shaded: green where both ends are good, yellow/orange where they're mixed, red where both are bad.
+- A Candidate that was Skipped in more than about 50% of its Comparisons on an Axis is drawn faded on views that use that Axis.
+
+### Going back
+| From → to | Effect |
+|---|---|
+| Results → Judging | Safe, nothing is lost. |
+| Judging → any earlier Stage | **All Judgements are deleted**, after an explicit warning. |
+| Clustering → Review / Brainstorm | Safe. Clusters are kept, and new or edited Items come back unclustered. |
+| Review → Brainstorm | Safe. Endorsements and decisions on unchanged Items are kept. |
+
+## Ranking
+
+See [ADR 0001](./docs/adr/0001-pluggable-ranking-over-stored-judgements.md).
+
+- Strategies can be swapped behind a Python `Protocol`:
+  - `fit(candidates, judgements) -> Model`
+  - `Model.scores() -> {candidate: (mean, variance)}`
+  - `Model.confidence() -> float`
+  - `next_comparison(model, participant, history) -> (a, b) | None`
+  - `suggested_quota(n_candidates, n_participants) -> int`
+  - `accepts_foreign_data: bool`
+- The first strategy is **Bayesian Bradley-Terry** (Gaussian prior) with active pair selection.
+  - Work is shared across Participants: each person's next pair is chosen using the group model.
+  - A small amount of deliberate overlap is kept so disagreement can be measured later.
+- Each Axis is fitted independently. The model is refitted from the stored Judgements after every Judgement, and no model state is persisted.
+- Confidence is the expected Kendall-τ between the current ordering and orderings sampled from the model's posterior, from 0 to 1.
+- Skips add no ranking information but are counted per Candidate and Axis.
+- Every served Comparison and every Judgement is stored, with the strategy and version that chose the pair and timestamps, so history can be refitted and replayed offline.
+
+## AI clustering
+
+- DSPy 3.5, one typed `Signature`, `dspy.Predict`.
+  - Inputs: the Experiment name, its Axes, and the Items with their IDs.
+  - Output: Clusters (name and Item IDs) plus the IDs of unclustered Items.
+- The output is checked so that every Accepted Item appears exactly once. If the check fails, the result is no Clusters.
+- Remote backend: OpenRouter, sending `reasoning_effort=medium` and `provider={"data_collection": "deny"}` with each request.
+- Optional local backend: Ollama, via `ollama_chat/<model>`.
+- Tests use a fake LM. Prompt optimization comes later.
+
+## Technical setup
+
+### Repository
+One GitHub repo containing `backend/` and `frontend/`.
+
+### Backend
+- Python, managed with uv: FastAPI, SQLModel, Alembic, SQLite (WAL mode), numpy/scipy, DSPy, python-dotenv.
+- One uvicorn process listening on `0.0.0.0`. It serves the built React app and prints the share URL on the local network when it starts.
+- REST JSON API plus one SSE stream per Experiment.
+  - Events are notifications only, telling clients what to refetch: `stage_changed`, `item_updated`, `cluster_updated`, `participant_status`, `confidence_updated`, …
+  - SSE subscribers are kept in memory, behind a broadcast interface so they can later be moved to Postgres LISTEN/NOTIFY or Redis.
+
+### Frontend
+- Vite, React, strict TypeScript.
+- TanStack Query, with a TypeScript client generated from the OpenAPI spec.
+- dnd-kit for dragging in Clustering, D3 drawing to SVG for the charts.
+- Facilitator screens have a "hide controls" toggle for projecting.
+
+### Data and configuration
+- `CHOOSER_DATA_DIR` (default `./data`) holds `chooser.db` and `exports/`.
+- Environment variables, loaded from `.env` (git-ignored):
+  - `OPENROUTER_API_KEY`
+  - `CHOOSER_LLM_REMOTE_MODEL` (e.g. `openrouter/<vendor>/<model>`)
+  - `CHOOSER_LLM_REASONING_EFFORT` (default `medium`)
+  - `CHOOSER_LLM_LOCAL_MODEL`, `CHOOSER_LLM_LOCAL_API_BASE` (optional)
+- A **Template** holds Axes, the default minimum Quota and whether AI clustering is allowed. Templates are stored in SQLite and can be created from scratch or from an existing Experiment. No templates are built in.
+
+### Export
+See [ADR 0003](./docs/adr/0003-exports-rendered-in-browser.md).
+
+- Created only when a Facilitator presses Export.
+- The browser serializes the SVGs it has drawn and sends them to the backend, which writes `exports/<experiment>/<timestamp>/` containing:
+  - a self-contained `report.html`
+  - the individual `*.svg` files
+  - `scores.csv`
+
+### Quality
+- **pre-commit:** ruff (lint and format), ty, Bandit, oxlint (type-aware), Prettier, `tsc --noEmit`.
+- **GitHub Actions** (on pull requests and pushes to main):
+  - `pre-commit run --all-files`
+  - pytest with Hypothesis, with a 90% backend coverage gate
+  - Vitest; frontend coverage is reported but not enforced
+  - Playwright end-to-end tests, including a full multi-person meeting (one Facilitator and several Participants through every Stage)
+  - Dependency audit with both `uvx pip-audit` and `uv audit` (preview). pip-audit is dropped once `uv audit` is stable.
+- A ranking simulation harness (made-up true scores and noisy simulated Participants) checks that each strategy recovers the true order, e.g. τ ≥ 0.8 within N Judgements. The same harness can later replay real Experiments.
+
+## Out of scope for v1
+
+Accounts, asynchronous mode, anchor Candidates, disagreement measures, per-person result views, prompt optimization, a dedicated Presenter view, mobile-first design, mutmut, Schemathesis.
