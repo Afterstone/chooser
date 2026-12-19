@@ -2,7 +2,10 @@
 
 from datetime import datetime
 
+from sqlalchemy import String
 from sqlmodel import Field, SQLModel
+
+from chooser.ranking import Outcome
 
 
 class ServedRow(SQLModel, table=True):
@@ -16,7 +19,7 @@ class ServedRow(SQLModel, table=True):
     strategy: str
     version: str
     served_at: datetime
-    outcome: str | None = None
+    outcome: Outcome | None = Field(default=None, sa_type=String)
     judged_at: datetime | None = None
 
 
@@ -24,7 +27,6 @@ class JudgingAxisRow(SQLModel, table=True):
     __tablename__ = "judging_axis"
 
     axis_id: str = Field(foreign_key="axis.id", primary_key=True)
-    experiment_id: str = Field(foreign_key="experiment.id", index=True)
     strategy: str
     quota: int
 

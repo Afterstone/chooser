@@ -125,7 +125,7 @@ class AlreadyJudged(JudgingError): ...      # a different outcome is already rec
 
 ### Invariants
 
-- **`turn` is one serialised step.** Each call runs in a single `BEGIN IMMEDIATE` transaction. In order, it:
+- **`turn` is one serialised step.** Each call runs in a single `BEGIN IMMEDIATE` transaction, which Judging issues itself on its own connection, whatever engine it is given. In order, it:
   1. checks that the Stage is Judging and that the Participant contributes;
   2. applies `move`, if there is one;
   3. builds the `AxisLog`;
@@ -133,7 +133,7 @@ class AlreadyJudged(JudgingError): ...      # a different outcome is already rec
   5. calls `next_comparison`;
   6. inserts the `Served` row, unless the `Pick` is a reuse.
 
-  This satisfies the ranking module's ordering constraint, and no caller can break it.
+  This satisfies the ranking module's ordering constraint, and no caller can break it. `dashboard` and `results` read inside a plain `BEGIN`, so they see one consistent snapshot without taking the write lock.
 - **Reloads are safe.** `turn` with no `move` returns the Participant's Outstanding Comparison on that Axis if there is one, so reloading, rejoining and switching tabs show the same Comparison again. It writes only when it serves a new Comparison, so its route is a POST.
 - **Judgements are final.**
   - Sending the same `Judge` again changes nothing and returns the next `Turn`, so retries and double-clicks are harmless.
@@ -159,6 +159,7 @@ class AlreadyJudged(JudgingError): ...      # a different outcome is already rec
   - An A or B Judgement publishes `confidence_updated(axis)` and `participant_status(participant)`.
   - A Skip publishes only `participant_status`, because Skips don't change scores.
   - `SetDone` publishes `participant_status`.
+  - A move that changes nothing publishes nothing: repeating a Judgement, or setting Done to what it already is.
   - Serving a Comparison publishes nothing.
   - `stage_changed` publishes nothing, because the Stage module sends `stage_changed` itself.
 - **Strategy.** Each Axis uses the strategy fixed when Judging started, looked up by its stored name in `strategies`. Each `Served` row records the strategy and version that chose it, as the ranking module requires.
@@ -169,10 +170,12 @@ class AlreadyJudged(JudgingError): ...      # a different outcome is already rec
 | Error | When | HTTP |
 |---|---|---|
 | `NotFound` | Unknown Experiment, Participant or Axis, or an Axis of another Experiment | 404 |
-| `NotJudging` | The Stage doesn't allow the call | 409 |
+| `NotJudging` | The Stage doesn't allow the call, or the Axis was never started (the Stage was set to Judging without `stage_changed`) | 409 |
 | `NotContributing` | A Facilitator who opted out calls `turn` | 403 |
 | `UnknownComparison` | `Judge.served` wasn't served to this Participant on this Axis | 404 |
 | `AlreadyJudged` | A different outcome is already recorded | 409 |
+
+`turn` also raises `ValueError` if `Judge.outcome` isn't `"a"`, `"b"` or `"skip"`. Judgements are final, so a bad value is refused before anything is stored. The request handlers should already have rejected it.
 
 The mapping to HTTP lives in the request handlers, not in this module.
 
@@ -234,7 +237,7 @@ for _ in range(rounds):
   - `axis_done`: (participant, axis).
 - **What it only reads:** the Experiment (Stage, Facilitator minimum Quota), Axis (name, Prompt), Candidate with its Cluster and Items, and Participant (name, whether they contribute). It never writes them.
 - **Turning rows into an `AxisLog`** ordered by `served_at`, and a `Pick` into a row.
-- **Transactions,** `BEGIN IMMEDIATE` and the SQLite busy timeout.
+- **Transactions:** `BEGIN IMMEDIATE` for `turn`, and a plain `BEGIN` for reads. The engine only adds WAL mode and the busy timeout (`chooser.db.make_engine`).
 - **Checks:** the Stage, ownership, contributing, and idempotency.
 - **The Quota formula** and counting only contributing Participants.
 - **Building each `CandidateView`.**
@@ -253,12 +256,12 @@ for _ in range(rounds):
 ## Testing
 
 - Tests go through `turn`, `dashboard`, `results` and `stage_changed` only, on a real SQLite file. Table contents are never asserted on directly.
-- **Hypothesis** generates interleavings of moves by several Participants across several Axes and checks that:
-  - no Participant ever has two Outstanding Comparisons on one Axis;
+- **Hypothesis** generates interleavings of moves by several Participants across several Axes, including repeated and changed Judgements, and checks that:
+  - no Participant ever has two Outstanding Comparisons on one Axis: what `turn` shows is either the Comparison it showed last, or one never shown before;
   - `turn` without a move, repeated, returns the same Comparison;
   - `answered` equals the number of the Participant's A/B Judgements, so Skips never count;
   - `confidence` and `skip_share` stay in 0..1.
-- **Concurrency:** two threads calling `turn` for different Participants at the same moment never both get the same new Comparison while the first step of the ranking module's fallback order still has choices.
+- **Concurrency:** two threads calling `turn` for different Participants at the same moment never both get the same new Comparison while the first step of the ranking module's fallback order still has choices. This holds on `make_engine` and on a plain SQLAlchemy engine alike.
 - **By example:**
   - every error mode;
   - each row of the Stage table, including that Results → Judging keeps everything;

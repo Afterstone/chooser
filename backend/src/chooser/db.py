@@ -1,8 +1,8 @@
-"""Shared tables and the SQLite engine. Only the columns the Judging module reads exist so far."""
+"""Shared tables and the SQLite engine. Only the columns the Judging module reads exist so far; the Stage module will own them."""
 
 from typing import Any, Literal
 
-from sqlalchemy import Engine, event
+from sqlalchemy import Engine, String, event
 from sqlmodel import Field, SQLModel, create_engine
 
 type Stage = Literal["setup", "brainstorm", "review", "clustering", "judging", "results"]
@@ -10,8 +10,7 @@ type Stage = Literal["setup", "brainstorm", "review", "clustering", "judging", "
 
 class Experiment(SQLModel, table=True):
     id: str = Field(primary_key=True)
-    name: str
-    stage: str = "setup"
+    stage: Stage = Field(default="setup", sa_type=String)
     minimum_quota: int = 0
 
 
@@ -44,7 +43,7 @@ class Item(SQLModel, table=True):
 
 
 class Candidate(SQLModel, table=True):
-    """A Cluster or a single unclustered Item, fixed when Judging starts."""
+    """A Cluster or a single unclustered Item, fixed when Judging starts. Exactly one of `cluster_id` and `item_id` is set."""
 
     id: str = Field(primary_key=True)
     experiment_id: str = Field(foreign_key="experiment.id", index=True)
@@ -54,20 +53,15 @@ class Candidate(SQLModel, table=True):
 
 
 def make_engine(url: str) -> Engine:
-    """A SQLite engine in WAL mode where every transaction starts with BEGIN IMMEDIATE, so writers are serialised."""
+    """A SQLite engine in WAL mode, waiting up to 5 s for the write lock."""
     engine = create_engine(url, connect_args={"check_same_thread": False})
 
     @event.listens_for(engine, "connect")
     def _connect(dbapi_connection: Any, _record: object) -> None:  # noqa: ANN401 - the DB-API connection is untyped
-        dbapi_connection.isolation_level = None  # SQLAlchemy's "begin" event issues BEGIN instead of the driver
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA journal_mode=WAL")
         cursor.execute("PRAGMA busy_timeout=5000")
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.close()
-
-    @event.listens_for(engine, "begin")
-    def _begin(connection: Any) -> None:  # noqa: ANN401 - SQLAlchemy passes its Connection
-        connection.exec_driver_sql("BEGIN IMMEDIATE")
 
     return engine
