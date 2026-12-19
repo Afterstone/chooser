@@ -15,7 +15,7 @@ A saved **Experiment** configuration that a **Facilitator** can start new **Expe
 _Avoid_: Preset, blueprint
 
 **Item**:
-One thing contributed to an **Experiment** by a **Participant** or the **Facilitator**, such as a single retro note.
+One thing written for an **Experiment** by a **Contributor**, such as a single retro note.
 _Avoid_: Entry, card, submission, answer
 
 **Cluster**:
@@ -37,16 +37,32 @@ _Avoid_: Question text, label
 ### People
 
 **Participant**:
-A person added to an **Experiment** by the **Facilitator** during **Setup**, who joins through their personal link, contributes **Items** and makes **Judgements**.
+A person added to an **Experiment** by a **Facilitator** during **Setup**, who **Joins** through their **Link**.
 _Avoid_: User, voter, member
 
+**Contributor**:
+A **Participant** who writes **Items**, gives **Endorsements** and makes **Judgements**: every **Participant** except a **Facilitator** who has opted out of contributing.
+_Avoid_: Voter, active participant
+
+**Link**:
+A **Participant**'s personal secret URL, which is the only thing that identifies them in an **Experiment**; whoever holds it has that **Participant**'s powers.
+_Avoid_: Invite, token, login
+
+**Join**:
+A **Participant** opening their **Link** for the first time and giving their **AI Consent**, if it is asked; coming back later through the same **Link** is not a new Join.
+_Avoid_: Register, sign up, check in
+
 **AI Consent**:
-A **Participant**'s recorded yes or no, given when they first join, to their **Items** being sent to an external AI service during **Clustering**.
+A **Contributor**'s yes or no to their **Items** being sent to an external AI service during **Clustering**, given when they **Join** and fixed once **Setup** ends.
 _Avoid_: Opt-in, permission
 
 **Facilitator**:
-A **Participant** who also runs the **Experiment**, with the final say on **Items**, **Clusters** and moving between **Stages**; an **Experiment** may have several, and each may opt out of contributing.
-_Avoid_: Admin, owner, host
+A **Participant** who also runs the **Experiment**, with the final say on **Items**, **Clusters** and moving between **Stages**; an **Experiment** may have several, and each is a **Contributor** unless they opt out.
+_Avoid_: Admin, owner, moderator
+
+**Host**:
+The person running Chooser on their own machine, the only one who can create and list **Experiments** and **Templates**; inside an **Experiment** they are just a **Participant** holding a **Link**.
+_Avoid_: Admin, server owner
 
 ### Lifecycle
 
@@ -55,7 +71,7 @@ The step of its lifecycle an **Experiment** is currently in: **Setup**, **Brains
 _Avoid_: Phase, step, status
 
 **Setup**:
-The **Stage** in which the **Facilitator** configures **Axes** and adds **Participants**, who join and give their **AI Consent**.
+The **Stage** in which **Facilitators** configure **Axes** and add **Participants**, who **Join** and, if they are **Contributors**, give their **AI Consent**.
 
 **Brainstorm**:
 The **Stage** in which everyone writes **Items** privately, seeing only their own.

@@ -9,7 +9,7 @@ from chooser.stage import Blocked, Blocker, Stages
 
 from ..builder import EXP, advance_until, arrange
 
-type Arrange = Callable[[Engine], None]
+type Arrange = Callable[[Engine], object]
 
 CASES: dict[str, tuple[Arrange, tuple[Blocker, ...]]] = {
     "setup-ready": (lambda e: arrange(e, stage="setup"), ()),

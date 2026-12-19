@@ -9,17 +9,19 @@ A generic tool where a group ranks **Candidates** on several **Axes** at once by
 ## People and access
 
 - No accounts. Every person in an **Experiment** has one personal, secret link.
-- **Facilitator** is a role on a **Participant**. An Experiment may have several Facilitators. Facilitators take part by default and can opt out of contributing.
-- A home page ([ADR 0004](./docs/adr/0004-localhost-home-and-link-based-access.md)), which only answers on localhost, is used to create and list Experiments and **Templates**. Creating an Experiment returns its creator's Facilitator link. The host also joins through a link.
+- **Facilitator** is a role on a **Participant**. An Experiment may have several Facilitators. Facilitators are **Contributors** by default and can opt out of contributing: a Facilitator who opts out writes no Items, gives no Endorsements, makes no Judgements and is not asked for AI Consent.
+- A home page ([ADR 0004](./docs/adr/0004-localhost-home-and-link-based-access.md)), which only answers on localhost, is used by the **Host** to create and list Experiments and **Templates**. Creating an Experiment returns its creator's Facilitator link. The Host also joins through a link.
 - Participants are added, and can be removed, only during **Setup**. They can drop out and rejoin with their link at any time, in any Stage.
 - Item authorship is stored only so authors can see and edit their own Items. It is never shown to anyone, including Facilitators, and never exported ([ADR 0002](./docs/adr/0002-authorship-is-never-revealed.md)).
 
 ## Stages
 
 ### 1. Setup (lobby)
+The interface of the Setup module is defined in [docs/design/setup.md](./docs/design/setup.md).
+
 - The Facilitator configures Axes: name, **Prompt**, a label for each end, and an optional desirable end.
 - The Facilitator sets the minimum **Quota** and whether AI clustering is allowed, and adds Participants, which generates their links.
-- Participants join and record their **AI Consent**. The consent text names the configured AI provider.
+- Participants join, and Contributors record their **AI Consent**. The consent text names the configured AI provider.
 - Advancing to Brainstorm is blocked until there is at least one Axis, at least one Participant contributes, and every added Participant, Facilitators included, has joined or been removed.
 
 ### 2. Brainstorm
@@ -34,7 +36,7 @@ A generic tool where a group ranks **Candidates** on several **Axes** at once by
 
 ### 4. Clustering
 - The Facilitator can run AI clustering on Accepted Items:
-  - The remote backend can be used only if every Participant gave AI Consent.
+  - The remote backend can be used only if every Contributor gave AI Consent.
   - The local backend can always be used, if one is configured.
   - Otherwise clustering is done by hand.
   - The Facilitator sees the consent count, never who declined.
