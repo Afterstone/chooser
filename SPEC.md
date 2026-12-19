@@ -118,8 +118,8 @@ One GitHub repo containing `backend/` and `frontend/`.
   - SSE subscribers are kept in memory, behind a broadcast interface so they can later be moved to Postgres LISTEN/NOTIFY or Redis.
 
 ### Frontend
-- Vite, React, strict TypeScript.
-- TanStack Query, with a TypeScript client generated from the OpenAPI spec.
+- Vite, React, strict TypeScript, managed with pnpm.
+- TanStack Query, with a TypeScript client generated from the OpenAPI spec by [Hey API](https://heyapi.dev).
 - dnd-kit for dragging in Clustering, D3 drawing to SVG for the charts.
 - Facilitator screens have a "hide controls" toggle for projecting.
 

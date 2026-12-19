@@ -1,0 +1,21 @@
+# A prek workspace project: these hooks run inside frontend/, so file paths are relative to it.
+repos:
+  - repo: local
+    hooks:
+      - id: oxlint
+        name: oxlint
+        entry: pnpm lint
+        language: system
+        types_or: [ts, tsx, javascript]
+        pass_filenames: false # type-aware linting needs the whole project
+      - id: prettier
+        name: prettier
+        entry: pnpm exec prettier --write --ignore-unknown
+        language: system
+        types: [text]
+      - id: tsc
+        name: tsc
+        entry: pnpm typecheck
+        language: system
+        types_or: [ts, tsx]
+        pass_filenames: false
