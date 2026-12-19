@@ -8,7 +8,6 @@ authors = [
 requires-python = ">=3.14"
 dependencies = [
     "numpy>=2.5.5",
-    "scipy>=1.18.1",
 ]
 
 [build-system]
@@ -19,10 +18,11 @@ build-backend = "uv_build"
 dev = [
     "bandit[toml]>=1.9.4",
     "hypothesis>=6.177.1",
-    "pre-commit>=4.7.0",
+    "prek>=0.6.1",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.8",
+    "scipy>=1.18.1",
     "ty>=1.5.0",
 ]
 
@@ -62,3 +62,10 @@ skips = ["*_test.py", "*test_*.py"]
 testpaths = ["tests"]
 addopts = ["--strict-markers"]
 markers = ["slow: statistical simulation tests"]
+
+[tool.coverage.run]
+source = ["chooser"]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true

@@ -130,9 +130,9 @@ See [ADR 0003](./docs/adr/0003-exports-rendered-in-browser.md).
   - `scores.csv`
 
 ### Quality
-- **pre-commit:** ruff (lint and format), ty, Bandit, oxlint (type-aware), Prettier, `tsc --noEmit`.
+- **Git hooks**, run with [prek](https://github.com/j178/prek) (a dev dependency in `backend/`) from `.pre-commit-config.yaml`: ruff (lint and format), ty, Bandit, oxlint (type-aware), Prettier, `tsc --noEmit`.
 - **GitHub Actions** (on pull requests and pushes to main):
-  - `pre-commit run --all-files`
+  - `uv run --project backend prek run --all-files`
   - pytest with Hypothesis, with a 90% backend coverage gate
   - Vitest; frontend coverage is reported but not enforced
   - Playwright end-to-end tests, including a full multi-person meeting (one Facilitator and several Participants through every Stage)
