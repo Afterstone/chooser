@@ -14,7 +14,7 @@ type AxisId = str
 class Event:
     """A notification only: it tells clients what to refetch."""
 
-    type: Literal["stage_changed", "confidence_updated", "participant_status", "setup_changed"]
+    type: Literal["stage_changed", "confidence_updated", "participant_status", "setup_changed", "item_updated"]
     axis: AxisId | None = None
     participant: ParticipantId | None = None
 

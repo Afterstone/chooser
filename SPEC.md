@@ -25,11 +25,14 @@ The interface of the Setup module is defined in [docs/design/setup.md](./docs/de
 - Advancing to Brainstorm is blocked until there is at least one Axis, at least one Participant contributes, and every added Participant, Facilitators included, has joined or been removed.
 
 ### 2. Brainstorm
-- Everyone writes Items privately and sees only their own.
+The interface of the Items module, which covers Brainstorm and Review, is defined in [docs/design/items.md](./docs/design/items.md).
+
+- Everyone writes Items privately and sees only their own, plus the total number of Items written so far.
+- Authors can delete their own Items, only during Brainstorm.
 
 ### 3. Review
-- All Items are visible to everyone, along with their status.
-- Participants give ✅/❌ **Endorsements**. The Facilitator marks each Item **Accepted** or **Rejected**.
+- All Items are visible to everyone, along with their status, ordered by text.
+- Participants give ✅/❌ **Endorsements**. Everyone sees the counts for each Item and their own Endorsement, never who gave which. The Facilitator marks each Item **Accepted** or **Rejected**.
 - Authors and Facilitators can edit an Item. Editing clears its Endorsements and makes it pending again.
 - Rejected Items stay visible but greyed out and are left out of later Stages.
 - Advancing requires that no Item is Pending and that at least two Items are Accepted. The Facilitator has an "accept all Pending" button.

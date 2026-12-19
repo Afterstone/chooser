@@ -1,8 +1,8 @@
 """Shared tables, the SQLite engine and transactions. Only the columns some module reads exist so far.
 
 The Stage module owns `experiment.stage`, `experiment.stage_revision` and `candidate`. The Setup module owns the rest of `experiment`, and `axis` and
-`participant`. The other tables belong to the modules that write them; `item.author_id` is Brainstorm's, added early so removing a
-Participant keeps their Items.
+`participant`. The Items module owns `item`, except `item.cluster_id`, which Clustering owns and Items only clears. The other tables belong to the
+modules that write them.
 """
 
 from collections.abc import Generator
@@ -72,6 +72,7 @@ class Item(SQLModel, table=True):
     decision: Decision = Field(default="pending", sa_type=String)
     cluster_id: str | None = Field(default=None, foreign_key="cluster.id")
     author_id: str | None = Field(default=None, foreign_key="participant.id", ondelete="SET NULL")
+    revision: int = 0  # goes up by one each time the text changes
 
 
 class Candidate(SQLModel, table=True):
