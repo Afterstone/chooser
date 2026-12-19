@@ -79,7 +79,7 @@ class RankingStrategy(Protocol):
   - If `p` already has an outstanding Comparison on this Axis, `next_comparison` returns it again via `Pick.reuse`. This handles reloads and rejoins.
   - It avoids Comparisons that are outstanding for other Participants and younger than the strategy's TTL.
   - It doesn't serve `p` a Comparison that `p` has already Skipped.
-- **Overlap:** a small, deliberate share of picks (about 10%) re-serves a Comparison that another Participant has already judged, so disagreement can be measured later.
+- **Overlap:** at least about 10% of Comparisons are also put to another Participant, so disagreement can be measured later. Active selection already does this on its own (about 16% at the Quota in the simulation harness), so there is no separate overlap mechanism. A harness test keeps it from regressing.
 - **Group model:** every Participant's Judgements feed one group model, which is used to choose everyone's next Comparison.
 - **Returns `None`** only when there are fewer than 2 Candidates. Comparisons are otherwise served without limit.
 - **Quota:** `suggested_quota` depends only on its arguments. The caller fixes the Quota when Judging starts as `max(suggested_quota(n, m), facilitator_minimum)`.
@@ -121,13 +121,9 @@ log = repo.axis_log(axis.id)
 scores = strategy.fit(log).scores                 # 1D list, ellipse radii from sqrt(variance)
 faded = {c for c, s in log.skip_share().items() if s > 0.5}
 
-# Simulation harness
-log = AxisLog(candidates, ())
-for step in range(n_judgements):
-    p = participants[step % len(participants)]
-    pick = strategy.fit(log).next_comparison(p, t(step), rng)
-    log = with_judgement(log, simulate(p, pick, true_scores, noise, rng))
-assert kendall_tau(order(strategy.fit(log).scores), true_order) >= 0.8
+# Simulation harness (chooser.ranking.simulation)
+log = simulate(strategy, true_scores, participants, judgements_each=10, rng=rng)
+scores = strategy.fit(log).scores  # compared with true_scores by Kendall-τ
 
 # Replay: refit any strategy that accepts the log, at any point in time
 strategy.fit(real_log.as_of(t))
@@ -139,12 +135,11 @@ strategy.fit(real_log.as_of(t))
 - **Confidence:** posterior sampling and expected Kendall-τ against the MAP ordering.
 - **Active selection:**
   - expected information gain, roughly p(1−p)·Var(difference), under the group posterior;
-  - leaving out outstanding Comparisons, with the TTL handled inside;
-  - the overlap policy, and spreading Candidates across each Participant's Comparisons;
+  - leaving out Comparisons that are outstanding for someone else, and Comparisons the Participant has Skipped, unless nothing else is left;
   - randomising which Candidate is shown as a and which as b.
 - **The default Quota formula:** ⌈√(n(n−1)/2)⌉.
 
-The TTL and the overlap rate are constructor parameters on each strategy, not arguments to the calls.
+The TTL (default 2 minutes) is a constructor parameter on each strategy, not an argument to the calls.
 
 ## Adapters
 
@@ -153,13 +148,16 @@ The TTL and the overlap rate are constructor parameters on each strategy, not ar
 | `BayesianBradleyTerry` | Active selection on the group posterior | Bayesian Bradley-Terry | True | Production |
 | `UniformRandom` | Uniformly at random, avoiding outstanding and repeated Comparisons | The same Bradley-Terry fit | True | Harness baseline, and a fallback during a meeting |
 
-Both strategies use the same scoring, so the harness compares only the Comparison picking. Active selection must reach τ ≥ 0.8 in fewer Judgements than `UniformRandom` does. A registry `Mapping[str, RankingStrategy]` turns stored strategy names back into strategies for replay. It is wiring and not part of the interface.
+Both strategies use the same scoring, so the harness compares only the Comparison picking. Active selection must recover the true order better than `UniformRandom` does with the same number of Judgements. A registry `Mapping[str, RankingStrategy]` turns stored strategy names back into strategies for replay. It is wiring and not part of the interface.
 
 ## Testing
 
 - Tests go through `fit`, `Fit` and `AxisLog` only. The internal pieces (MAP fit, sampling, selection) are not tested directly.
 - Hypothesis generates `AxisLog`s to check the invariants: determinism, Skips not moving scores, reuse of outstanding Comparisons, Confidence staying in 0..1, and the error modes.
-- The simulation harness checks that the true order is recovered, and that `BayesianBradleyTerry` beats `UniformRandom`.
+- The simulation harness uses 10 Candidates 0.44 logits apart and 6 Participants who answer by Bradley-Terry odds. It checks that:
+  - `BayesianBradleyTerry` reaches a mean τ ≥ 0.8 over 20 seeds within 10 Judgements per Participant. At the √ Quota (7 each) it reaches about 0.75, because Candidates this close are hard to tell apart.
+  - `BayesianBradleyTerry` beats `UniformRandom` at the Quota, over 200 runs that use the same seed for both.
+  - at least 10% of Comparisons are also put to another Participant.
 
 ## Left out on purpose
 

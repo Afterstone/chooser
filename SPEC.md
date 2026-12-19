@@ -137,7 +137,7 @@ See [ADR 0003](./docs/adr/0003-exports-rendered-in-browser.md).
   - Vitest; frontend coverage is reported but not enforced
   - Playwright end-to-end tests, including a full multi-person meeting (one Facilitator and several Participants through every Stage)
   - Dependency audit with both `uvx pip-audit` and `uv audit` (preview). pip-audit is dropped once `uv audit` is stable.
-- A ranking simulation harness (made-up true scores and noisy simulated Participants) checks that each strategy recovers the true order, e.g. τ ≥ 0.8 within N Judgements. The same harness can later replay real Experiments.
+- A ranking simulation harness (made-up true scores and noisy simulated Participants) checks that each strategy recovers the true order, for example τ ≥ 0.8 within 10 Judgements per Participant for 10 closely spaced Candidates (see [docs/design/ranking.md](./docs/design/ranking.md#testing)). The same harness can later replay real Experiments.
 
 ## Out of scope for v1
 
