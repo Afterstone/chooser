@@ -62,12 +62,13 @@ skips = ["*_test.py", "*test_*.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["--strict-markers", "-n", "4"]
+# The 90% coverage gate is passed in CI (--cov-fail-under), so running a subset of tests locally doesn't fail it.
+addopts = ["--strict-markers", "-n", "4", "--cov=chooser"]
 markers = ["slow: statistical simulation tests"]
 
 [tool.coverage.run]
 source = ["chooser"]
 
 [tool.coverage.report]
-fail_under = 90
 show_missing = true
+skip_covered = true
