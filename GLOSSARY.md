@@ -106,6 +106,10 @@ _Avoid_: Pass, abstain, tie
 The minimum number of answered **Judgements** (A or B; a **Skip** does not count) each **Participant** must give on each **Axis**, fixed when **Judging** starts: suggested by the ranking method, but never below the minimum set by the **Facilitator**.
 _Avoid_: Target, budget, limit
 
+**Done**:
+A **Participant**'s own mark that they have finished with an **Axis** for now, which they can clear until **Results**. It is independent of whether their **Quota** has been met.
+_Avoid_: Finished, complete, submitted
+
 **Confidence**:
 How settled the group's ordering of **Candidates** on an **Axis** is, from 0 to 1. It is independent of whether any **Quota** has been met.
 _Avoid_: Certainty, convergence, agreement
