@@ -10,7 +10,8 @@ from sqlmodel import SQLModel
 
 from chooser.db import make_engine
 
-from .builder import EXP, StepClock, arrange, move_stage, new_judging, shown
+from ..builder import EXP, arrange, move_stage
+from .builder import StepClock, new_judging, shown
 
 TRIALS = 20
 
@@ -27,7 +28,7 @@ def test_two_participants_asking_at_the_same_moment_are_not_served_the_same_comp
     clock = StepClock()
     judging = new_judging(engine, clock, np.random.default_rng(0))
     pairs = [(f"p{2 * i}", f"p{2 * i + 1}") for i in range(TRIALS)]
-    arrange(engine, candidates=("w", "x", "y", "z"), participants=[p for pair in pairs for p in pair])
+    arrange(engine, items=("w", "x", "y", "z"), participants=[p for pair in pairs for p in pair])
     move_stage(engine, judging, "judging")
 
     for pair in pairs:

@@ -6,7 +6,8 @@ from sqlalchemy import Engine
 from chooser.db import Stage
 from chooser.judging import AxisProgress, Judging, NotFound, NotJudging, SetDone
 
-from .builder import EXP, arrange, judge_once, move_stage
+from ..builder import EXP, arrange, move_stage
+from .builder import judge_once
 
 
 def test_the_dashboard_shows_every_contributing_participants_progress_and_done_on_each_axis(engine: Engine, judging: Judging) -> None:

@@ -72,11 +72,23 @@ The **Stage** in which **Participants** answer **Comparisons**; the set of **Can
 **Results**:
 The **Stage** in which the combined ranking is shown as **Matrices**.
 
+**Advance**:
+A **Facilitator** moving an **Experiment** from its **Stage** to the next one.
+_Avoid_: Proceed, next, continue
+
+**Go back**:
+A **Facilitator** moving an **Experiment** to an earlier **Stage**. Setup can't be reached from Judging or Results.
+_Avoid_: Rewind, revert, undo
+
 ### Review
 
 **Endorsement**:
 A **Participant**'s ✅ or ❌ on an **Item** during **Review**, advising the **Facilitator**.
 _Avoid_: Vote, approval, like
+
+**Pending**:
+An **Item** that is neither **Accepted** nor **Rejected**.
+_Avoid_: Undecided, open, new
 
 **Accepted**:
 The **Facilitator**'s final decision that an **Item** goes on to **Clustering**; editing the **Item** revokes it.

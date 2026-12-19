@@ -1,23 +1,8 @@
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Literal
 
+from chooser.events import AxisId
 from chooser.ranking import CandidateId, Outcome, ParticipantId, Score, ServedId
-
-type ExperimentId = str
-type AxisId = str
-
-
-@dataclass(frozen=True)
-class Event:
-    """A notification only: it tells clients what to refetch."""
-
-    type: Literal["confidence_updated", "participant_status"]
-    axis: AxisId | None = None
-    participant: ParticipantId | None = None
-
-
-type Publish = Callable[[ExperimentId, Event], None]
 
 
 @dataclass(frozen=True)

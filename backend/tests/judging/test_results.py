@@ -5,7 +5,8 @@ from sqlalchemy import Engine
 from chooser.judging import Judge, Judging, Shown
 from chooser.ranking import Outcome
 
-from .builder import EXP, arrange, move_stage, shown
+from ..builder import EXP, arrange, move_stage
+from .builder import shown
 
 type Decide = Callable[[Shown], Outcome]
 
@@ -22,7 +23,7 @@ def judge_rounds(judging: Judging, decide: Decide, rounds: int, participants: tu
 
 
 def test_results_rank_candidates_by_score_highest_first(engine: Engine, judging: Judging) -> None:
-    arrange(engine, candidates=("z", "x", "y"))
+    arrange(engine, items=("z", "x", "y"))
     move_stage(engine, judging, "judging")
     judge_rounds(judging, prefer_earlier_letter, rounds=6)
     move_stage(engine, judging, "results")
@@ -33,7 +34,7 @@ def test_results_rank_candidates_by_score_highest_first(engine: Engine, judging:
 
 
 def test_a_candidate_skipped_in_most_of_its_judgements_is_faded(engine: Engine, judging: Judging) -> None:
-    arrange(engine, candidates=("w", "x", "y", "z"))
+    arrange(engine, items=("w", "x", "y", "z"))
     move_stage(engine, judging, "judging")
     judge_rounds(judging, lambda comparison: "skip" if "w" in (comparison.a.name, comparison.b.name) else prefer_earlier_letter(comparison), rounds=6)
     move_stage(engine, judging, "results")

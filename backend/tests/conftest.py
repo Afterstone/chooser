@@ -5,9 +5,11 @@ import numpy as np
 import pytest
 from sqlalchemy import Engine
 
-from chooser.judging import Event, Judging
+from chooser.events import Event
+from chooser.judging import Judging
 
-from .builder import StepClock, new_engine, new_judging
+from .builder import new_engine
+from .judging.builder import StepClock, new_judging
 
 
 @pytest.fixture

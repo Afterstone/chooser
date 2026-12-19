@@ -2,10 +2,11 @@ import pytest
 from sqlalchemy import Engine
 from sqlmodel import Session
 
-from chooser.db import Candidate, Item, Stage
+from chooser.db import Stage
 from chooser.judging import Judging, SetDone
 
-from .builder import EXP, arrange, judge_once, move_stage
+from ..builder import EXP, add_item, advance_until, arrange, move_stage
+from .builder import judge_once
 
 
 def _judge_once_and_mark_done(judging: Judging) -> None:
@@ -18,7 +19,7 @@ def _answered_and_done(judging: Judging) -> list[tuple[int, bool]]:
 
 
 @pytest.mark.parametrize("via", [(), ("results",)], ids=["from-judging", "from-results"])
-@pytest.mark.parametrize("back_to", ["clustering", "review", "brainstorm", "setup"])
+@pytest.mark.parametrize("back_to", ["clustering", "review", "brainstorm"])
 def test_going_back_before_judging_deletes_every_judgement_and_done_mark(engine: Engine, judging: Judging, via: tuple[Stage, ...], back_to: Stage) -> None:
     arrange(engine)
     move_stage(engine, judging, "judging")
@@ -26,9 +27,7 @@ def test_going_back_before_judging_deletes_every_judgement_and_done_mark(engine:
     for stage in via:
         move_stage(engine, judging, stage)
     move_stage(engine, judging, back_to)
-    if back_to != "clustering":
-        move_stage(engine, judging, "clustering")
-    move_stage(engine, judging, "judging")
+    advance_until(engine, judging, "judging")
 
     assert _answered_and_done(judging) == [(0, False)]
 
@@ -56,14 +55,10 @@ def test_nothing_is_deleted_when_the_stage_change_is_rolled_back(engine: Engine,
 
 
 def test_stage_changes_before_judging_leave_the_quota_to_be_fixed_when_judging_starts(engine: Engine, judging: Judging) -> None:
-    arrange(engine, candidates=("x", "y", "z"))
+    arrange(engine, items=("x", "y", "z"))
     for stage in ("review", "brainstorm", "review", "clustering"):
         move_stage(engine, judging, stage)
-    with Session(engine) as s:
-        s.add(Item(id="i-w", experiment_id=EXP, text="w"))
-        s.flush()
-        s.add(Candidate(id="w", experiment_id=EXP, position=3, item_id="i-w"))
-        s.commit()
+    add_item(engine, "w")
 
     move_stage(engine, judging, "judging")
 

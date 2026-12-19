@@ -6,11 +6,12 @@ from sqlmodel import Session
 from chooser.db import Experiment, Participant, Stage
 from chooser.judging import AlreadyJudged, Judge, Judging, NotContributing, NotFound, NotJudging, SetDone, UnknownComparison
 
-from .builder import EXP, PerHead, StepClock, arrange, judge_once, move_stage, new_judging, shown
+from ..builder import EXP, arrange, move_stage
+from .builder import PerHead, StepClock, judge_once, new_judging, shown
 
 
 def test_a_participant_is_served_a_comparison_of_two_candidates_with_the_axis_prompt(engine: Engine, judging: Judging) -> None:
-    arrange(engine, candidates=("x", "y", "z"), axes=(("sad", "Which made you more sad?"),))
+    arrange(engine, items=("x", "y", "z"), axes=(("sad", "Which made you more sad?"),))
     move_stage(engine, judging, "judging")
 
     turn = judging.turn(EXP, "ann", "sad")
@@ -21,18 +22,8 @@ def test_a_participant_is_served_a_comparison_of_two_candidates_with_the_axis_pr
     assert {comparison.a.name, comparison.b.name} <= {"x", "y", "z"}
 
 
-def test_nothing_is_served_when_there_is_only_one_candidate(engine: Engine, judging: Judging) -> None:
-    arrange(engine, candidates=("x",))
-    move_stage(engine, judging, "judging")
-
-    turn = judging.turn(EXP, "ann", "sad")
-
-    assert turn.comparison is None
-    assert [t.answered for t in turn.tabs] == [0]
-
-
 def test_asking_again_without_judging_shows_the_same_comparison(engine: Engine, judging: Judging, clock: StepClock) -> None:
-    arrange(engine, candidates=("w", "x", "y", "z"))
+    arrange(engine, items=("w", "x", "y", "z"))
     move_stage(engine, judging, "judging")
     first = judging.turn(EXP, "ann", "sad")
     clock.advance(600)
@@ -43,7 +34,7 @@ def test_asking_again_without_judging_shows_the_same_comparison(engine: Engine, 
 
 
 def test_a_judgement_is_followed_by_the_next_comparison_straight_away(engine: Engine, judging: Judging) -> None:
-    arrange(engine, candidates=("w", "x", "y", "z"))
+    arrange(engine, items=("w", "x", "y", "z"))
     move_stage(engine, judging, "judging")
     first = shown(judging.turn(EXP, "ann", "sad"))
 
@@ -53,7 +44,7 @@ def test_a_judgement_is_followed_by_the_next_comparison_straight_away(engine: En
 
 
 def test_tabs_show_answered_judgements_against_the_quota_on_every_axis(engine: Engine, judging: Judging) -> None:
-    arrange(engine, candidates=("w", "x", "y", "z"), axes=(("sad", "Sadder?"), ("mad", "Madder?")))
+    arrange(engine, items=("w", "x", "y", "z"), axes=(("sad", "Sadder?"), ("mad", "Madder?")))
     move_stage(engine, judging, "judging")
     first = shown(judging.turn(EXP, "ann", "sad"))
 
@@ -63,7 +54,7 @@ def test_tabs_show_answered_judgements_against_the_quota_on_every_axis(engine: E
 
 
 def test_the_facilitator_minimum_wins_when_it_is_above_the_suggested_quota(engine: Engine, judging: Judging) -> None:
-    arrange(engine, candidates=("w", "x", "y", "z"), minimum_quota=5)
+    arrange(engine, items=("w", "x", "y", "z"), minimum_quota=5)
     move_stage(engine, judging, "judging")
 
     turn = judging.turn(EXP, "ann", "sad")
@@ -97,7 +88,7 @@ def test_the_quota_stays_fixed_once_judging_has_started(engine: Engine, clock: S
 
 
 def test_a_skip_does_not_count_towards_the_quota(engine: Engine, judging: Judging) -> None:
-    arrange(engine, candidates=("w", "x", "y", "z"))
+    arrange(engine, items=("w", "x", "y", "z"))
     move_stage(engine, judging, "judging")
     first = shown(judging.turn(EXP, "ann", "sad"))
 
@@ -167,7 +158,7 @@ def test_nothing_is_served_when_judging_was_never_started(engine: Engine, judgin
 )
 def test_turn_refuses_what_is_not_part_of_the_experiment(engine: Engine, judging: Judging, experiment: str, participant: str, axis: str) -> None:
     arrange(engine)
-    arrange(engine, experiment="other", candidates=("p", "q"), axes=(("mad", "Madder?"),), participants=("dan",))
+    arrange(engine, experiment="other", items=("p", "q"), axes=(("mad", "Madder?"),), participants=("dan",))
     move_stage(engine, judging, "judging")
 
     with pytest.raises(NotFound):
@@ -203,7 +194,16 @@ def test_done_can_be_cleared(engine: Engine, judging: Judging) -> None:
 
 
 def test_a_cluster_is_shown_with_its_items_and_a_single_item_alone(engine: Engine, judging: Judging) -> None:
-    arrange(engine, candidates=("coffee",), clusters={"Meetings": ("standups", "retros")})
+    arrange(engine, items=("coffee",), clusters={"Meetings": ("standups", "retros")})
+    move_stage(engine, judging, "judging")
+
+    comparison = shown(judging.turn(EXP, "ann", "sad"))
+
+    assert {(v.name, v.items) for v in (comparison.a, comparison.b)} == {("coffee", ()), ("Meetings", ("standups", "retros"))}
+
+
+def test_a_cluster_is_shown_with_only_its_accepted_items(engine: Engine, judging: Judging) -> None:
+    arrange(engine, items=("coffee",), clusters={"Meetings": ("standups", "retros", "demos", "1:1s")}, decisions={"demos": "rejected", "1:1s": "pending"})
     move_stage(engine, judging, "judging")
 
     comparison = shown(judging.turn(EXP, "ann", "sad"))

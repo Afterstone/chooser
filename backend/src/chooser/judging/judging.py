@@ -1,6 +1,5 @@
 from collections import OrderedDict
-from collections.abc import Callable, Generator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from threading import Lock
@@ -10,13 +9,13 @@ import numpy as np
 from sqlalchemy import Engine, func
 from sqlmodel import Session, col, delete, select
 
-from chooser.db import Axis, Candidate, Cluster, Experiment, Item, Participant, Stage
+from chooser.db import JUDGING_STAGES, Axis, Candidate, Cluster, Experiment, Item, Participant, Stage, clears_judging, transaction
+from chooser.events import AxisId, Event, ExperimentId, Publish
 from chooser.ranking import AxisLog, Fit, Outcome, ParticipantId, RankingStrategy, Served
 
 from ._tables import AxisDoneRow, JudgingAxisRow, ServedRow
 from .types import (
     AlreadyJudged,
-    AxisId,
     AxisProgress,
     AxisResult,
     AxisStatus,
@@ -24,21 +23,17 @@ from .types import (
     CandidateResult,
     CandidateView,
     Dashboard,
-    Event,
-    ExperimentId,
     Judge,
     NotContributing,
     NotFound,
     NotJudging,
     ParticipantProgress,
-    Publish,
     SetDone,
     Shown,
     Turn,
     UnknownComparison,
 )
 
-_JUDGING_STAGES: tuple[Stage, ...] = ("judging", "results")
 _OUTCOMES: tuple[Outcome, ...] = get_args(Outcome.__value__)
 _FADE_ABOVE = 0.5  # a Candidate Skipped in more than this share of its Judgements is drawn faded
 _CACHED_FITS = 64
@@ -67,7 +62,7 @@ class Judging:
     def turn(self, experiment: ExperimentId, participant: ParticipantId, axis: AxisId, move: Judge | SetDone | None = None) -> Turn:
         if isinstance(move, Judge) and move.outcome not in _OUTCOMES:
             raise ValueError(f"A Judgement is one of {_OUTCOMES}, not {move.outcome!r}")
-        with self._transaction(write=True) as session:
+        with transaction(self._engine, write=True) as session:
             _check_turn(session, experiment, participant, axis)
             now = self._clock()
             events = _apply(session, participant, axis, move, now)
@@ -80,7 +75,7 @@ class Judging:
         return Turn(axis=axis, prompt=current.prompt, comparison=shown, tabs=self._tabs(axes, participant, done))
 
     def dashboard(self, experiment: ExperimentId) -> Dashboard:
-        with self._transaction(write=False) as session:
+        with transaction(self._engine, write=False) as session:
             _check_read(session, experiment)
             axes = _axes(session, experiment)
             contributing = select(Participant).where(Participant.experiment_id == experiment, col(Participant.contributing)).order_by(col(Participant.id))
@@ -99,7 +94,7 @@ class Judging:
         )
 
     def results(self, experiment: ExperimentId) -> tuple[AxisResult, ...]:
-        with self._transaction(write=False) as session:
+        with transaction(self._engine, write=False) as session:
             _check_read(session, experiment)
             axes = _axes(session, experiment)
             views = _candidate_views(session, experiment)
@@ -128,24 +123,14 @@ class Judging:
             quota = max(strategy.suggested_quota(n_candidates, n_contributing), minimum)
             for axis in session.exec(select(Axis).where(Axis.experiment_id == experiment)):
                 session.add(JudgingAxisRow(axis_id=axis.id, strategy=self._default_strategy, quota=quota))
-        elif before in _JUDGING_STAGES and after not in _JUDGING_STAGES:
+        elif clears_judging(before, after):
             axes = select(Axis.id).where(Axis.experiment_id == experiment)
             for table in (ServedRow, AxisDoneRow, JudgingAxisRow):
                 session.exec(delete(table).where(col(table.axis_id).in_(axes)))
 
-    @contextmanager
-    def _transaction(self, *, write: bool) -> Generator[Session]:
-        """A write takes SQLite's write lock before reading anything, so writes run one at a time; a read sees one snapshot.
-
-        Judging issues BEGIN itself rather than trusting the engine's configuration, so the ordering constraint holds for any engine.
-        """
-        with self._engine.connect() as connection:
-            connection.execution_options(isolation_level="AUTOCOMMIT")  # stops the driver from issuing its own BEGIN
-            connection.exec_driver_sql("BEGIN IMMEDIATE" if write else "BEGIN")
-            with Session(bind=connection) as session:
-                yield session
-                session.flush()
-            connection.commit()
+    def judgement_count(self, session: Session, experiment: ExperimentId) -> int:
+        axes = select(Axis.id).where(Axis.experiment_id == experiment)
+        return session.exec(select(func.count()).select_from(ServedRow).where(col(ServedRow.axis_id).in_(axes), col(ServedRow.outcome).is_not(None))).one()
 
     def _serve(self, session: Session, experiment: ExperimentId, participant: ParticipantId, axis: "_AxisState", now: datetime) -> Shown | None:
         """The ranking module's ordering constraint: fit, pick and insert inside the write transaction."""
@@ -211,7 +196,7 @@ def _check_turn(session: Session, experiment: ExperimentId, participant: Partici
 
 
 def _check_read(session: Session, experiment: ExperimentId) -> None:
-    _experiment_in(session, experiment, _JUDGING_STAGES)
+    _experiment_in(session, experiment, JUDGING_STAGES)
 
 
 def _apply(session: Session, participant: ParticipantId, axis: AxisId, move: Judge | SetDone | None, now: datetime) -> list[Event]:
@@ -312,7 +297,8 @@ def _candidate_views(session: Session, experiment: ExperimentId) -> dict[str, Ca
     views = {}
     for c in session.exec(select(Candidate).where(Candidate.experiment_id == experiment)):
         if c.cluster_id is not None:
-            views[c.id] = CandidateView(id=c.id, name=clusters[c.cluster_id], items=tuple(i.text for i in items if i.cluster_id == c.cluster_id))
+            accepted = tuple(i.text for i in items if i.cluster_id == c.cluster_id and i.decision == "accepted")
+            views[c.id] = CandidateView(id=c.id, name=clusters[c.cluster_id], items=accepted)
         elif c.item_id is not None:
             views[c.id] = CandidateView(id=c.id, name=item_text[c.item_id], items=())
         else:

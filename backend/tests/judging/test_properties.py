@@ -13,7 +13,8 @@ from hypothesis import strategies as st
 from chooser.judging import AlreadyJudged, Judge, SetDone, Shown
 from chooser.ranking import Outcome
 
-from .builder import EXP, StepClock, arrange, move_stage, new_engine, new_judging, shown
+from ..builder import EXP, arrange, move_stage, new_engine
+from .builder import StepClock, new_judging, shown
 
 type Kind = Literal["look", "a", "b", "skip", "repeat", "change", "done", "undone"]
 
@@ -36,7 +37,7 @@ def test_every_interleaving_of_moves_keeps_judging_consistent(runs: Path, moves:
     engine = new_engine(runs / f"run{next(_runs)}.db")
     clock = StepClock()
     judging = new_judging(engine, clock, np.random.default_rng(0))
-    arrange(engine, candidates=("w", "x", "y", "z"), axes=tuple((a, f"{a}?") for a in AXES), participants=PARTICIPANTS)
+    arrange(engine, items=("w", "x", "y", "z"), axes=tuple((a, f"{a}?") for a in AXES), participants=PARTICIPANTS)
     move_stage(engine, judging, "judging")
     answered: Counter[tuple[str, str]] = Counter()
     done: set[tuple[str, str]] = set()

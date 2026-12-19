@@ -1,10 +1,12 @@
 import pytest
 from sqlalchemy import Engine
 
-from chooser.judging import AlreadyJudged, Event, Judge, Judging, JudgingError, NotJudging, SetDone, UnknownComparison
+from chooser.events import Event
+from chooser.judging import AlreadyJudged, Judge, Judging, JudgingError, NotJudging, SetDone, UnknownComparison
 from chooser.ranking import Outcome
 
-from .builder import EXP, arrange, judge_once, move_stage, shown
+from ..builder import EXP, arrange, move_stage
+from .builder import judge_once, shown
 
 type Events = list[tuple[str, Event]]
 
