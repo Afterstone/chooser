@@ -1,4 +1,5 @@
-"""Arranges Experiments in the shared tables, the way the Setup, Brainstorm, Review and Clustering modules will once they exist."""
+"""Arranges Experiments: the Setup part through the real Setup module, and the rest in the shared tables, the way the Brainstorm, Review and
+Clustering modules will once they exist."""
 
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
@@ -8,8 +9,9 @@ from pathlib import Path
 from sqlalchemy import Engine
 from sqlmodel import Session, SQLModel
 
-from chooser.db import Axis, Cluster, Decision, Experiment, Item, Participant, Stage, make_engine
+from chooser.db import Cluster, Decision, Experiment, Item, Stage, make_engine
 from chooser.judging import Judging
+from chooser.setup import AddParticipant, AxisConfig, Config, Configure, Join, Me, SetRole, Setup
 from chooser.stage import Controls, Stages
 
 EXP = "exp"
@@ -35,13 +37,29 @@ def arrange(  # noqa: PLR0913 - test-data builder; every argument is an optional
     decisions: Mapping[str, Decision] | None = None,
     stage: Stage = "clustering",
     experiment: str = EXP,
-) -> None:
-    """An Experiment, in Clustering unless `stage` says otherwise. Each text in `items` is an unclustered Item; the Stage module makes the
-    Candidates when it advances to Judging.
+    consent: bool | None = True,
+) -> Mapping[str, Me]:
+    """An Experiment, in Clustering unless `stage` says otherwise, with its Setup part made through the real Setup module. Each text in `items` is an
+    unclustered Item; the Stage module makes the Candidates when it advances to Judging. Returns each Participant, by id.
 
-    Every Participant has joined unless listed in `not_joined`. Every Item is Accepted unless `decisions` says otherwise.
-    Items are created one second apart, in the order given.
+    The first Participant is the creator, a Facilitator; those in `not_contributing` are Facilitators who opted out. Ids are the lowercased names.
+    Every Participant has joined, giving `consent` where it is asked for, unless listed in `not_joined`. Every Item is Accepted unless `decisions`
+    says otherwise. Items are created one second apart, in the order given.
     """
+    setup = Setup(engine, lambda _e, _ev: None, lambda: T0, ai_provider="Test AI", new_id=str.lower)
+    creator, *others = (*participants, *not_contributing)
+    first = setup.who(setup.create(experiment, creator.title()).token, experiment)
+    setup.change(first, Configure(Config(tuple(AxisConfig(n, p, "less", "more") for n, p in axes), minimum_quota), revision=0))
+    for p in others:
+        setup.change(first, AddParticipant(p.title(), facilitator=p in not_contributing))
+    view = setup.view(first)
+    for p in not_contributing:
+        view = setup.change(first, SetRole(p, facilitator=True, contributing=False))
+    people = {p.id: setup.who(p.token, experiment) for p in view.people if p.token is not None}  # the creator is a Facilitator, so every token is set
+    for p, me in people.items():
+        if p not in not_joined:
+            people[p] = setup.change(me, Join(ai_consent=consent)).me
+
     decided = decisions or {}
     created = count()
 
@@ -49,13 +67,7 @@ def arrange(  # noqa: PLR0913 - test-data builder; every argument is an optional
         return _item(experiment, text, T0 + timedelta(seconds=next(created)), decided.get(text, "accepted"), cluster_id)
 
     with Session(engine) as s:
-        s.add(Experiment(id=experiment, stage=stage, minimum_quota=minimum_quota))
-        s.flush()
-        for i, (name, prompt) in enumerate(axes):
-            s.add(Axis(id=name, experiment_id=experiment, position=i, name=name, prompt=prompt))
-        for p in (*participants, *not_contributing):
-            joined_at = None if p in not_joined else T0
-            s.add(Participant(id=p, experiment_id=experiment, name=p.title(), contributing=p not in not_contributing, joined_at=joined_at))
+        s.get_one(Experiment, experiment).stage = stage
         for text in items:
             s.add(item(text))
         for name, texts in (clusters or {}).items():
@@ -64,17 +76,18 @@ def arrange(  # noqa: PLR0913 - test-data builder; every argument is an optional
             for text in texts:
                 s.add(item(text, f"k-{name}"))
         s.commit()
+    return people
 
 
-def add_item(engine: Engine, text: str, *, experiment: str = EXP) -> None:
+def add_item(engine: Engine, text: str, *, experiment: str = EXP, author: str | None = None) -> None:
     """An Accepted, unclustered Item, added after `arrange`, the way Brainstorm and Review will."""
     with Session(engine) as s:
-        s.add(_item(experiment, text, T0, "accepted", None))
+        s.add(_item(experiment, text, T0, "accepted", None, author=author))
         s.commit()
 
 
-def _item(experiment: str, text: str, created_at: datetime, decision: Decision, cluster_id: str | None) -> Item:
-    return Item(id=f"i-{text}", experiment_id=experiment, text=text, created_at=created_at, decision=decision, cluster_id=cluster_id)
+def _item(experiment: str, text: str, created_at: datetime, decision: Decision, cluster_id: str | None, *, author: str | None = None) -> Item:  # noqa: PLR0913 - test-data builder
+    return Item(id=f"i-{text}", experiment_id=experiment, text=text, created_at=created_at, decision=decision, cluster_id=cluster_id, author_id=author)
 
 
 def move_stage(engine: Engine, judging: Judging, to: Stage, *, experiment: str = EXP) -> Controls:

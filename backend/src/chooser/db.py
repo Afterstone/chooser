@@ -1,6 +1,8 @@
 """Shared tables, the SQLite engine and transactions. Only the columns some module reads exist so far.
 
-The Stage module owns `experiment.stage`, `experiment.stage_revision` and `candidate`; the other tables belong to the modules that write them.
+The Stage module owns `experiment.stage`, `experiment.stage_revision` and `candidate`. The Setup module owns the rest of `experiment`, and `axis` and
+`participant`. The other tables belong to the modules that write them; `item.author_id` is Brainstorm's, added early so removing a
+Participant keeps their Items.
 """
 
 from collections.abc import Generator
@@ -26,7 +28,12 @@ class Experiment(SQLModel, table=True):
     id: str = Field(primary_key=True)
     stage: Stage = Field(default="setup", sa_type=String)
     stage_revision: int = 0
+    name: str
+    created_at: datetime
     minimum_quota: int = 0
+    ai_clustering_allowed: bool = False
+    config_revision: int = 0
+    remote_ai_blocked: bool = False
 
 
 class Axis(SQLModel, table=True):
@@ -35,14 +42,20 @@ class Axis(SQLModel, table=True):
     position: int
     name: str
     prompt: str
+    low: str
+    high: str
+    desirable: Literal["low", "high"] | None = Field(default=None, sa_type=String)
 
 
 class Participant(SQLModel, table=True):
     id: str = Field(primary_key=True)
     experiment_id: str = Field(foreign_key="experiment.id", index=True)
     name: str
+    token: str = Field(unique=True)
+    facilitator: bool = False
     contributing: bool = True
     joined_at: datetime | None = None
+    ai_consent: bool | None = None
 
 
 class Cluster(SQLModel, table=True):
@@ -58,6 +71,7 @@ class Item(SQLModel, table=True):
     created_at: datetime
     decision: Decision = Field(default="pending", sa_type=String)
     cluster_id: str | None = Field(default=None, foreign_key="cluster.id")
+    author_id: str | None = Field(default=None, foreign_key="participant.id", ondelete="SET NULL")
 
 
 class Candidate(SQLModel, table=True):

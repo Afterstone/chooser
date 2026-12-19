@@ -182,13 +182,13 @@ Three calls serve the frequent callers, four serve Home, and one function serves
   - A known leak remains: going back to Setup, adding exactly one Participant, and comparing the count after Advance reveals that person's answer. It is accepted rather than hidden behind noise.
 - **Configure replaces the whole `Config`, guarded by a revision.**
   - The submitted `Config` replaces the Axes, the minimum Quota and the AI clustering flag together.
-  - An `AxisConfig` with a known `id` keeps it, one with `id=None` is inserted, and an Axis left out is deleted. Positions follow tuple order. An unknown id, or another Experiment's, raises `Invalid`.
+  - An `AxisConfig` with a known `id` keeps it, one with `id=None` is inserted, and an Axis left out is deleted. Positions follow tuple order. An unknown id, another Experiment's, or an id given twice raises `Invalid`.
   - A stale `revision` returns the view, writing and publishing nothing, when the stored `Config` already equals the submitted one: a double click, or two Facilitators saving the same thing. Otherwise it raises `StaleConfig` with the fresh view.
   - A Configure that changes something adds one to `config_revision`.
   - Roster changes and joins don't touch `config_revision`, so they never invalidate another Facilitator's form.
   - Deleting Axes is safe: Setup can't be reached from Judging or Results, so Judging has no rows that point at them.
 - **Validation**, shared by Configure, `create(template=…)` and `save_template`:
-  - names, Prompts and both labels are non-empty after trimming;
+  - names, Prompts and both labels are non-empty after trimming, and are stored trimmed;
   - Axis names are unique within the `Config`, ignoring case;
   - `0 ≤ minimum_quota ≤ 1000`;
   - Participant names are non-empty and unique within the Experiment, ignoring case and surrounding whitespace, because the Facilitator dashboard tells people apart by name;
@@ -197,6 +197,7 @@ Three calls serve the frequent callers, four serve Home, and one function serves
   Zero Axes is valid. The Stage module's `no_axis` blocker reports it.
 - **The roster:**
   - An Experiment always has at least one Facilitator. Removing or demoting the last one raises `LastFacilitator`. A Facilitator may remove or demote themself while another remains.
+  - A Facilitator who removes themself gets `UnknownLink` instead of a view, after the removal is committed and published: their link is dead, and the view would list every link.
   - Only Facilitators may opt out of contributing. `SetRole(facilitator=False, contributing=False)` raises `Invalid`.
   - Removing a Participant who is already gone, and setting a role to the one it already is, change nothing and publish nothing.
 - **Removing a Participant** deletes their row, so their link stops working at once.
@@ -227,7 +228,7 @@ Three calls serve the frequent callers, four serve Home, and one function serves
 
 | Error | When | HTTP |
 |---|---|---|
-| `UnknownLink` | A bad, removed or other-Experiment token, from `who` or from the actor reload in `change` | 401 |
+| `UnknownLink` | A bad, removed or other-Experiment token, from `who` or from the actor reload in `change`; also a Facilitator who has just removed themself | 401 |
 | `NotFound` | Unknown Experiment or Template on Home, or the target of `RemoveParticipant` or `SetRole` in another Experiment | 404 |
 | `NotFacilitator` | Anything but `Join` from a Participant who isn't a Facilitator; also raised by `Depends(facilitator)` | 403 |
 | `NotSetup` | A Setup-only change, or a consent change, in a later Stage | 409 |
@@ -310,12 +311,12 @@ def arrange(engine, *, axes=(("sad", "Which made you more sad?"),), participants
             experiment=EXP, items=..., clusters=None, decisions=None) -> Mapping[str, Me]:
     setup = Setup(engine, lambda _e, _ev: None, lambda: T0, ai_provider="Test AI", new_id=str.lower)
     creator, *others = (*participants, *not_contributing)
-    host = setup.who(setup.create(experiment, creator.title()).token, experiment)    # ids "exp", "ann"
-    view = setup.change(host, Configure(Config(tuple(AxisConfig(n, p, "less", "more") for n, p in axes), minimum_quota), revision=0))
+    first = setup.who(setup.create(experiment, creator.title()).token, experiment)   # ids "exp", "ann"
+    view = setup.change(first, Configure(Config(tuple(AxisConfig(n, p, "less", "more") for n, p in axes), minimum_quota), revision=0))
     for p in others:
-        view = setup.change(host, AddParticipant(p.title(), facilitator=p in not_contributing))
+        view = setup.change(first, AddParticipant(p.title(), facilitator=p in not_contributing))
     for p in not_contributing:
-        view = setup.change(host, SetRole(p, facilitator=True, contributing=False))
+        view = setup.change(first, SetRole(p, facilitator=True, contributing=False))
     people = {p.id: setup.who(p.token, experiment) for p in view.people}
     for p, me in people.items():
         if p not in not_joined:
@@ -358,7 +359,7 @@ No hook runs between Setup and the Stage module. Stage reads Setup's columns, an
 | `experiment.stage`, `experiment.stage_revision` | Stage | Reads `stage` inside every write and view. |
 | `axis`: adds `low`, `high`, `desirable` | **Setup** | The only writer. Judging and Stage read it. |
 | `participant`: adds `token` (unique), `facilitator`, `ai_consent` (nullable); `joined_at`, `contributing` | **Setup** | The only writer. Stage reads `contributing` and `joined_at`. |
-| `template`: `id`, `name` (unique), `created_at`, `config` (JSON) | **Setup** | The only writer. Nothing references a Template's Axes, so they don't get their own rows. |
+| `template`: `id`, `name` (unique), `created_at`, `config` (JSON) | **Setup** | The only writer and reader, so it lives in `chooser/setup/_tables.py`. Nothing references a Template's Axes, so they don't get their own rows. |
 | `item.author_id` (new, nullable, `ON DELETE SET NULL`) | Brainstorm | Added with this module so removal is safe, and read only by the `EXISTS` check behind `remote_ai_blocked`. Brainstorm writes it. |
 
 ## Testing

@@ -77,7 +77,7 @@ def test_the_quota_stays_fixed_once_judging_has_started(engine: Engine, clock: S
     arrange(engine, participants=("ann", "bob"))
     move_stage(engine, judging, "judging")
     with Session(engine) as s:
-        s.add(Participant(id="cat", experiment_id=EXP, name="Cat"))
+        s.add(Participant(id="cat", experiment_id=EXP, name="Cat", token="cat-token"))  # nosec B106 - a test token, written directly because Setup refuses this after Setup
         s.commit()
     move_stage(engine, judging, "results")
     move_stage(engine, judging, "judging")
