@@ -22,11 +22,12 @@ def served(  # noqa: PLR0913 - test-data builder; everything after outcome is an
     judged_s: float | None = None,
     strategy: str = "test",
     version: str = "1",
+    id: str | None = None,
 ) -> Served:
     served_at = at(served_s)
     judged_at = None if outcome is None else at(served_s + 1 if judged_s is None else judged_s)
     return Served(
-        id=f"s{next(_ids)}",
+        id=f"s{next(_ids)}" if id is None else id,
         participant=participant,
         a=a,
         b=b,

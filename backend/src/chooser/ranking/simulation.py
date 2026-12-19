@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 import numpy as np
 
+from ._bradley_terry import win_probability
 from .log import AxisLog, CandidateId, Outcome, ParticipantId, Served
 from .strategy import RankingStrategy
 
@@ -27,7 +28,7 @@ def simulate(
             pick = strategy.fit(log).next_comparison(p, now, rng)
             if pick is None:
                 return log
-            p_a = 1.0 / (1.0 + np.exp(-(true_scores[pick.a] - true_scores[pick.b])))
+            p_a = win_probability(true_scores[pick.a] - true_scores[pick.b])
             outcome: Outcome = "a" if rng.random() < p_a else "b"
             served = Served(
                 id=f"sim{step}",

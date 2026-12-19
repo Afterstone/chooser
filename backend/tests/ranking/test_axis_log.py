@@ -44,13 +44,56 @@ def test_skip_share_is_skips_over_judgements_involving_each_candidate() -> None:
     assert log.skip_share() == {"x": 2 / 3, "y": 1 / 3, "z": 1 / 2, "w": 0.0}
 
 
-def test_outstanding_is_unanswered_comparisons_younger_than_the_ttl() -> None:
+def test_outstanding_is_comparisons_not_yet_judged_and_younger_than_the_ttl() -> None:
     stale = served("ann", "x", "y", None, served_s=0)
     fresh = served("bob", "x", "z", None, served_s=100)
     answered = served("cat", "y", "z", "a", served_s=150)
     log = AxisLog(candidates=("x", "y", "z"), served=(stale, fresh, answered))
 
     assert log.outstanding(now=at(200), ttl=timedelta(seconds=120)) == (fresh,)
+
+
+def test_outstanding_for_a_participant_is_their_own_however_old() -> None:
+    theirs = served("ann", "x", "y", None, served_s=0)
+    log = AxisLog(
+        candidates=("x", "y", "z"),
+        served=(theirs, served("ann", "y", "z", "a", served_s=5), served("bob", "x", "z", None, served_s=10)),
+    )
+
+    assert log.outstanding_for("ann") == theirs
+
+
+def test_a_participant_with_everything_answered_has_nothing_outstanding() -> None:
+    log = AxisLog(candidates=("x", "y"), served=(served("ann", "x", "y", "a"), served("bob", "x", "y", None)))
+
+    assert log.outstanding_for("ann") is None
+
+
+def test_skipped_by_a_participant_is_only_their_skips() -> None:
+    skip = served("ann", "x", "y", "skip")
+    log = AxisLog(
+        candidates=("x", "y", "z"),
+        served=(skip, served("ann", "y", "z", "a"), served("ann", "x", "z", None), served("bob", "x", "z", "skip")),
+    )
+
+    assert log.skipped_by("ann") == (skip,)
+
+
+def test_put_to_a_participant_is_everything_served_to_them() -> None:
+    answered, skipped, outstanding = served("ann", "x", "y", "a"), served("ann", "y", "z", "skip"), served("ann", "x", "z", None)
+    log = AxisLog(candidates=("x", "y", "z"), served=(answered, served("bob", "x", "y", "a"), skipped, outstanding))
+
+    assert log.put_to("ann") == (answered, skipped, outstanding)
+
+
+def test_judged_by_others_is_every_a_or_b_judgement_by_someone_else() -> None:
+    bobs = served("bob", "x", "y", "b")
+    log = AxisLog(
+        candidates=("x", "y", "z"),
+        served=(served("ann", "x", "y", "a"), bobs, served("bob", "y", "z", "skip"), served("cat", "x", "z", None)),
+    )
+
+    assert log.judged_by_others("ann") == (bobs,)
 
 
 def test_as_of_shows_the_log_as_it_stood_at_that_moment() -> None:
@@ -78,6 +121,14 @@ def test_as_of_shows_the_log_as_it_stood_at_that_moment() -> None:
 def test_inconsistent_log_is_rejected(bad: Served) -> None:
     with pytest.raises(ValueError):
         AxisLog(candidates=("x", "y"), served=(bad,))
+
+
+def test_a_log_out_of_served_order_is_rejected() -> None:
+    later = served("ann", "x", "y", "a", served_s=10)
+    earlier = served("bob", "x", "y", "b", served_s=5)
+
+    with pytest.raises(ValueError):
+        AxisLog(candidates=("x", "y"), served=(later, earlier))
 
 
 @given(axis_logs())
