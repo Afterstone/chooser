@@ -26,6 +26,110 @@ def lobby(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Tes
         yield client, f"/api/e/{created['experiment']}"
 
 
+def test_facilitator_sees_the_lobby_blockers(lobby: tuple[TestClient, str]) -> None:
+    client, path = lobby
+    response = client.get(f"{path}/stage")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {
+        "stage": "setup",
+        "revision": 0,
+        "advance": {
+            "to": "brainstorm",
+            "direction": "advance",
+            "blockers": [{"reason": "no_axis", "have": 0, "need": 1}, {"reason": "not_joined", "have": 1, "need": 0}],
+            "deletes_judgements": 0,
+        },
+        "go_back": [],
+    }
+
+
+def test_advance_returns_current_blockers_until_the_last_participant_joins(lobby: tuple[TestClient, str]) -> None:
+    client, path = lobby
+    stage = f"{path}/stage"
+    client.put(f"{path}/config", json={"config": CONFIG, "revision": 0})
+    client.post(f"{path}/join", json={"ai_consent": True})
+    ready = client.get(stage).json()
+    assert ready["advance"]["blockers"] == []
+    client.post(f"{path}/participants", json={"name": "Bob"})
+
+    refused = client.post(stage, json={"to": "brainstorm", "revision": ready["revision"]})
+
+    assert refused.status_code == 409
+    current = client.get(stage).json()
+    assert refused.json() == {"error": "Blocked", "controls": current}
+    assert current["advance"]["blockers"] == [{"reason": "not_joined", "have": 1, "need": 0}]
+
+
+def test_only_facilitators_can_read_or_move_stage(lobby: tuple[TestClient, str]) -> None:
+    client, path = lobby
+    bob = client.post(f"{path}/participants", json={"name": "Bob"}).json()["people"][1]
+    headers = bearer(bob["link"])
+    stage = f"{path}/stage"
+    read = client.get(stage, headers=headers)
+    move = client.post(stage, headers=headers, json={"to": "brainstorm", "revision": 0})
+    for response in (read, move):
+        assert response.status_code == 403
+        assert response.json() == {"error": "NotFacilitator"}
+        assert response.headers["cache-control"] == "no-store"
+
+
+def test_last_join_unlocks_brainstorm_with_only_go_back_available(lobby: tuple[TestClient, str]) -> None:
+    client, path = lobby
+    stage = f"{path}/stage"
+    client.put(f"{path}/config", json={"config": CONFIG, "revision": 0})
+    client.post(f"{path}/join", json={"ai_consent": True})
+    bob = client.post(f"{path}/participants", json={"name": "Bob"}).json()["people"][1]
+    headers = bearer(bob["link"])
+    client.post(f"{path}/join", headers=headers, json={"ai_consent": False})
+    advance = {"to": "brainstorm", "revision": 0}
+    response = client.post(stage, json=advance)
+    assert response.status_code == 200
+    current = response.json()
+    assert current == {
+        "stage": "brainstorm",
+        "revision": 1,
+        "advance": None,
+        "go_back": [{"to": "setup", "direction": "go_back", "blockers": [], "deletes_judgements": 0}],
+    }
+    assert client.get(stage).json() == current == client.post(stage, json=advance).json()
+    assert client.get(path, headers=headers).json()["stage"] == "brainstorm"
+    assert client.get(path).json()["consent"] == {"given": 1, "of": 2, "remote_allowed": False}
+    back = client.post(stage, json={"to": "setup", "revision": 1}).json()
+    assert back["stage"] == "setup"
+    assert back["revision"] == 2
+    assert client.get(path).json()["consent"] is None
+
+
+@pytest.mark.parametrize("target", ["brainstorm", "review", "clustering", "judging", "results"])
+def test_unreachable_moves_return_filtered_controls_without_leaving_brainstorm(lobby: tuple[TestClient, str], target: str) -> None:
+    client, path = lobby
+    stage = f"{path}/stage"
+    client.put(f"{path}/config", json={"config": CONFIG, "revision": 0})
+    client.post(f"{path}/join", json={"ai_consent": True})
+    before = client.post(stage, json={"to": "brainstorm", "revision": 0}).json()
+    rejected = client.post(stage, json={"to": target, "revision": 1, "confirmed": True})
+    assert rejected.status_code == 422
+    assert rejected.json() == {"error": "Unreachable", "controls": before}
+    assert client.get(stage).json() == before
+
+
+def test_delayed_go_back_cannot_undo_a_later_advance(lobby: tuple[TestClient, str]) -> None:
+    client, path = lobby
+    stage = f"{path}/stage"
+    client.put(f"{path}/config", json={"config": CONFIG, "revision": 0})
+    client.post(f"{path}/join", json={"ai_consent": True})
+    client.post(stage, json={"to": "brainstorm", "revision": 0})
+    back = {"to": "setup", "revision": 1}
+    client.post(stage, json=back)
+    current = client.post(stage, json={"to": "brainstorm", "revision": 2}).json()
+    assert current["revision"] == 3
+    stale = client.post(stage, json=back)
+    assert stale.status_code == 409
+    assert stale.json() == {"error": "StaleControls", "controls": current}
+    assert client.get(stage).json() == current
+
+
 def test_join_returns_the_current_view_and_can_be_repeated(lobby: tuple[TestClient, str]) -> None:
     client, path = lobby
     joined = client.post(f"{path}/join", json={})

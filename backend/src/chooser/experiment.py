@@ -106,6 +106,10 @@ class UnknownLinkOut:
     error: Literal["UnknownLink"]
 
 
+async def forbidden(_request: Request, _exc: NotFacilitator) -> JSONResponse:
+    return JSONResponse({"error": "NotFacilitator"}, status_code=403, headers={"Cache-Control": "no-store"})
+
+
 async def unknown_link(_request: Request, _exc: UnknownLink) -> JSONResponse:
     return JSONResponse({"error": "UnknownLink"}, status_code=401, headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"})
 
@@ -127,8 +131,6 @@ def _change(request: Request, me: Me, action: Change, project: Callable[[Experim
     setup: Setup = request.app.state.setup
     try:
         return project(setup.change(me, action))
-    except NotFacilitator:
-        return JSONResponse({"error": "NotFacilitator"}, status_code=403, headers={"Cache-Control": "no-store"})
     except (StaleConfig, NotSetup, LastFacilitator, Invalid) as exc:
         if exc.view is None:
             raise
