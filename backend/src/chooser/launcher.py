@@ -37,7 +37,8 @@ def launch(addresses: list[str], *, choose: Callable[[list[str]], str] | None) -
         address = addresses[0] if addresses else "127.0.0.1"
     # Shared meetings need to accept connections from the LAN.
     host = "127.0.0.1" if address in {"127.0.0.1", "localhost"} else "0.0.0.0"  # nosec B104
-    return Server(host, Settings(data_dir, f"http://{address}:{PORT}"))
+    provider = "OpenRouter" if os.environ.get("CHOOSER_LLM_REMOTE_MODEL", "").strip() else None
+    return Server(host, Settings(data_dir, f"http://{address}:{PORT}", ai_provider=provider))
 
 
 def _choose(options: list[str]) -> str:

@@ -10,6 +10,7 @@ from chooser.launcher import launch
 def test_local_launch_uses_configured_data_directory_and_loopback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CHOOSER_DATA_DIR", str(tmp_path))
     monkeypatch.delenv("CHOOSER_SHARE_URL", raising=False)
+    monkeypatch.delenv("CHOOSER_LLM_REMOTE_MODEL", raising=False)
     server = launch([], choose=None)
     assert server.host == "127.0.0.1"
     assert server.settings == Settings(data_dir=tmp_path, share_url="http://127.0.0.1:8000")
