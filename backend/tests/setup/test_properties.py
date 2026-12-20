@@ -111,7 +111,8 @@ class Run:
                 except SetupError:
                     pass
         try:
-            self.stages.move(self.experiment, to, self.stages.controls(self.experiment).revision)
+            actor = next(me for me in self.stored().callers if me.facilitator)
+            self.stages.move(actor, to, self.stages.controls(self.experiment).revision)
             self.outcomes.add(f"moved to {to}")
         except StageError:
             pass

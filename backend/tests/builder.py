@@ -120,18 +120,25 @@ def _set_stage(engine: Engine, experiment: str, stage: Stage) -> None:
         s.commit()
 
 
+def _facilitator(engine: Engine, experiment: str) -> Me:
+    setup = Setup(engine, lambda _e, _ev: None, lambda: T0, ai_provider="Test AI")
+    summary = next(e for e in setup.experiments() if e.id == experiment)
+    return setup.who(summary.facilitators[0][1], experiment)
+
+
 def move_stage(engine: Engine, judging: Judging, to: Stage, *, experiment: str = EXP) -> Controls:
     """Moves through the real Stage module, confirming any loss of Judgements."""
     stages = _stages(engine, judging)
-    return stages.move(experiment, to, stages.controls(experiment).revision, confirmed=True)
+    return stages.move(_facilitator(engine, experiment), to, stages.controls(experiment).revision, confirmed=True)
 
 
 def advance_until(engine: Engine, judging: Judging, stage: Stage, *, experiment: str = EXP) -> None:
     """Advances one Stage at a time until the Experiment is in `stage`."""
     stages = _stages(engine, judging)
     controls = stages.controls(experiment)
+    actor = _facilitator(engine, experiment)
     while controls.stage != stage and controls.advance is not None:
-        controls = stages.move(experiment, controls.advance.to, controls.revision)
+        controls = stages.move(actor, controls.advance.to, controls.revision)
 
 
 def _stages(engine: Engine, judging: Judging) -> Stages:

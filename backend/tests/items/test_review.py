@@ -16,7 +16,7 @@ def written(items: Items, people: Mapping[str, Me], stages: Stages) -> None:
     items.change(people["bob"], Write("tea"))
     items.change(people["ann"], Write("coffee"))
     items.change(people["bob"], Write("Cake"))
-    move(stages, "review")
+    move(stages, people["ann"], "review")
 
 
 @pytest.mark.usefixtures("written")

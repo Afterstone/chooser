@@ -75,7 +75,7 @@ def test_a_contributor_may_change_their_answer_in_setup_without_telling_anyone(s
 def in_brainstorm_having_consented(setup: Setup, stages: Stages, ann: Me) -> None:
     setup.change(ann, Configure(Config((SAD,), ai_clustering_allowed=True), revision=0))
     setup.change(ann, Join(ai_consent=True))
-    stages.move("exp", "brainstorm", 0)
+    stages.move(ann, "brainstorm", 0)
 
 
 @pytest.mark.parametrize("answer", [None, True])
@@ -120,7 +120,7 @@ def test_facilitators_see_only_how_many_contributors_consented_and_only_after_se
     people = lobby_with_answers(setup, ann, {"Bob": True, "Cat": False, "Dan": None})
     assert setup.view(ann).consent is None
 
-    stages.move("exp", "brainstorm", 0)
+    stages.move(ann, "brainstorm", 0)
 
     assert setup.view(ann).consent == Consent(given=2, of=4, remote_allowed=False)
     assert setup.view(people["Bob"]).consent is None
@@ -128,7 +128,7 @@ def test_facilitators_see_only_how_many_contributors_consented_and_only_after_se
 
 def test_the_remote_backend_is_allowed_once_every_contributor_consented(setup: Setup, stages: Stages, ann: Me) -> None:
     lobby_with_answers(setup, ann, {"Bob": True})
-    stages.move("exp", "brainstorm", 0)
+    stages.move(ann, "brainstorm", 0)
 
     assert setup.view(ann).consent == Consent(given=2, of=2, remote_allowed=True)
 
@@ -136,14 +136,14 @@ def test_the_remote_backend_is_allowed_once_every_contributor_consented(setup: S
 def test_a_facilitator_who_opted_out_is_not_counted(setup: Setup, stages: Stages, ann: Me) -> None:
     lobby_with_answers(setup, ann, {"Bob": True})
     setup.change(ann, SetRole("ann", facilitator=True, contributing=False))
-    stages.move("exp", "brainstorm", 0)
+    stages.move(ann, "brainstorm", 0)
 
     assert setup.view(ann).consent == Consent(given=1, of=1, remote_allowed=True)
 
 
 def test_the_remote_backend_is_not_allowed_without_a_remote_provider_even_with_everyones_consent(engine: Engine, setup: Setup, stages: Stages, ann: Me) -> None:
     lobby_with_answers(setup, ann, {"Bob": True})
-    stages.move("exp", "brainstorm", 0)
+    stages.move(ann, "brainstorm", 0)
     local = Setup(engine, lambda _e, _ev: None, lambda: T0, ai_provider=None)
 
     assert local.view(ann).consent == Consent(given=2, of=2, remote_allowed=False)
@@ -162,7 +162,7 @@ def test_removing_an_author_who_did_not_consent_blocks_the_remote_backend_for_go
         add_item(engine, "coffee", author="bob")
 
     setup.change(ann, RemoveParticipant("bob"))
-    stages.move("exp", "brainstorm", 0)
+    stages.move(ann, "brainstorm", 0)
 
     assert setup.view(ann).consent == Consent(given=1, of=1, remote_allowed=remote_allowed)
 
@@ -174,7 +174,7 @@ def test_opting_out_a_facilitator_who_wrote_without_consenting_blocks_the_remote
     add_item(engine, "coffee", author="cat")
 
     setup.change(ann, SetRole("cat", facilitator=True, contributing=False))
-    stages.move("exp", "brainstorm", 0)
+    stages.move(ann, "brainstorm", 0)
 
     assert setup.view(ann).consent == Consent(given=2, of=2, remote_allowed=False)
     assert setup.view(people["Bob"]).consent is None
@@ -182,7 +182,7 @@ def test_opting_out_a_facilitator_who_wrote_without_consenting_blocks_the_remote
 
 def test_clustering_reads_the_counts_inside_its_own_transaction(engine: Engine, setup: Setup, stages: Stages, ann: Me) -> None:
     lobby_with_answers(setup, ann, {"Bob": True, "Cat": False})
-    stages.move("exp", "brainstorm", 0)
+    stages.move(ann, "brainstorm", 0)
 
     with transaction(engine, write=True) as session:
         assert ai_consent(session, "exp", "Test AI") == Consent(given=2, of=3, remote_allowed=False) == setup.view(ann).consent

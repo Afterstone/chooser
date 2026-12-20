@@ -13,18 +13,18 @@ from .probes import Recording
 
 @pytest.mark.parametrize("run", range(5))
 def test_two_facilitators_making_the_same_move_at_once_move_it_once(engine: Engine, run: int) -> None:
-    arrange(engine)
+    people = arrange(engine, not_contributing=("fay",))
     hook = Recording()
     events: list[tuple[str, Event]] = []
     stages = Stages(engine, hook, lambda e, ev: events.append((e, ev)))
     start = Barrier(2)
 
-    def click(_: int) -> Controls:
+    def click(name: str) -> Controls:
         start.wait()
-        return stages.move(EXP, "judging", 0)
+        return stages.move(people[name], "judging", 0)
 
     with ThreadPoolExecutor(2) as pool:
-        results = list(pool.map(click, range(2)))
+        results = list(pool.map(click, ("ann", "fay")))
 
     assert [(c.stage, c.revision) for c in results] == [("judging", 1), ("judging", 1)]
     assert len(hook.calls) == 1

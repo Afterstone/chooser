@@ -16,7 +16,7 @@ def written(items: Items, people: Mapping[str, Me], stages: Stages) -> None:
     items.change(people["bob"], Write("tea"))
     items.change(people["cat"], Write("coffee"))
     items.change(people["bob"], Write("cake"))
-    move(stages, "review")
+    move(stages, people["ann"], "review")
 
 
 def blockers(stages: Stages) -> tuple[Blocker, ...]:
@@ -43,9 +43,9 @@ def test_going_back_to_brainstorm_keeps_decisions_and_endorsements(items: Items,
     items.change(ann, Endorse(tea, value=True))
     items.change(ann, Decide((tea,), "rejected"))
 
-    move(stages, "brainstorm")
+    move(stages, ann, "brainstorm")
     in_brainstorm = row(items.view(bob), "tea")
-    move(stages, "review")
+    move(stages, ann, "review")
 
     assert (in_brainstorm.decision, in_brainstorm.endorsements) == ("rejected", None)  # an author sees the decision, not the Endorsements
     assert (row(items.view(ann), "tea").decision, row(items.view(ann), "tea").endorsements) == ("rejected", Tally(1, 0, mine=True))
@@ -54,7 +54,7 @@ def test_going_back_to_brainstorm_keeps_decisions_and_endorsements(items: Items,
 @pytest.mark.usefixtures("written")
 def test_after_review_everyone_still_sees_every_item_but_can_change_nothing(items: Items, stages: Stages, people: Mapping[str, Me]) -> None:
     items.change(people["ann"], accept_all_pending(items.view(people["ann"])))
-    move(stages, "clustering")
+    move(stages, people["ann"], "clustering")
 
     for me in people.values():
         view = items.view(me)
@@ -65,7 +65,7 @@ def test_after_review_everyone_still_sees_every_item_but_can_change_nothing(item
 
 def test_in_setup_everyone_sees_only_their_own_items(items: Items, stages: Stages, ann: Me, bob: Me) -> None:
     items.change(bob, Write("tea"))
-    move(stages, "setup")
+    move(stages, ann, "setup")
 
     view = items.view(ann)
 

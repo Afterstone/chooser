@@ -2,13 +2,12 @@
 
 from chooser.db import Stage
 from chooser.items import ItemsView, ItemView
+from chooser.setup import Me
 from chooser.stage import Stages
 
-from ..builder import EXP
 
-
-def move(stages: Stages, to: Stage) -> None:
-    stages.move(EXP, to, stages.controls(EXP).revision, confirmed=True)
+def move(stages: Stages, actor: Me, to: Stage) -> None:
+    stages.move(actor, to, stages.controls(actor.experiment).revision, confirmed=True)
 
 
 def row(view: ItemsView, text: str) -> ItemView:

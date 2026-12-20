@@ -6,6 +6,7 @@ from sqlmodel.sql.expression import SelectOfScalar
 
 from chooser.db import JUDGING_STAGES, Axis, Candidate, Cluster, Experiment, Item, Participant, Stage, clears_judging, transaction
 from chooser.events import Event, ExperimentId, Publish
+from chooser.setup import Me, NotFacilitator, UnknownLink
 
 from .types import Blocked, Blocker, BlockReason, ConfirmationRequired, Controls, NotFound, StageHook, StaleControls, Target, Unreachable
 
@@ -22,8 +23,14 @@ class Stages:
         with transaction(self._engine, write=False) as session:
             return _controls(session, _load(session, experiment), self._hook)
 
-    def move(self, experiment: ExperimentId, to: Stage, revision: int, *, confirmed: bool = False) -> Controls:
+    def move(self, actor: Me, to: Stage, revision: int, *, confirmed: bool = False) -> Controls:
+        experiment = actor.experiment
         with transaction(self._engine, write=True) as session:
+            participant = session.get(Participant, actor.participant)
+            if participant is None or participant.experiment_id != experiment:
+                raise UnknownLink(None)
+            if not participant.facilitator:
+                raise NotFacilitator(None)
             stored = _load(session, experiment)
             before = stored.stage
             current = _controls(session, stored, self._hook)

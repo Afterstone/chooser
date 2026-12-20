@@ -4,6 +4,7 @@ from sqlalchemy import Engine
 from chooser.db import Stage
 from chooser.events import Event
 from chooser.judging import Judging
+from chooser.setup import Me
 from chooser.stage import ConfirmationRequired, Stages
 
 from ..builder import EXP, arrange
@@ -20,10 +21,11 @@ def _answered(judging: Judging) -> list[int]:
     return [t.answered for t in judging.turn(EXP, "ann", "sad").tabs]
 
 
-def _in_judging_with_three_judgements(engine: Engine, stages: Stages, judging: Judging) -> None:
-    arrange(engine)
-    stages.move(EXP, "judging", 0)
+def _in_judging_with_three_judgements(engine: Engine, stages: Stages, judging: Judging) -> Me:
+    ann = arrange(engine)["ann"]
+    stages.move(ann, "judging", 0)
     _judge_three_times(judging)
+    return ann
 
 
 def test_from_judging_every_go_back_warns_it_deletes_all_judgements_and_advancing_deletes_none(engine: Engine, stages: Stages, judging: Judging) -> None:
@@ -37,8 +39,8 @@ def test_from_judging_every_go_back_warns_it_deletes_all_judgements_and_advancin
 
 
 def test_from_results_going_back_to_judging_deletes_nothing(engine: Engine, stages: Stages, judging: Judging) -> None:
-    _in_judging_with_three_judgements(engine, stages, judging)
-    stages.move(EXP, "results", 1)
+    ann = _in_judging_with_three_judgements(engine, stages, judging)
+    stages.move(ann, "results", 1)
 
     controls = stages.controls(EXP)
 
@@ -57,12 +59,12 @@ def test_before_judging_no_move_deletes_judgements(engine: Engine, stages: Stage
 def test_a_go_back_that_deletes_judgements_needs_confirmation_and_changes_nothing_without_it(
     engine: Engine, stages: Stages, judging: Judging, events: list[tuple[str, Event]], to: Stage
 ) -> None:
-    _in_judging_with_three_judgements(engine, stages, judging)
+    ann = _in_judging_with_three_judgements(engine, stages, judging)
     before = stages.controls(EXP)
     events.clear()
 
     with pytest.raises(ConfirmationRequired) as raised:
-        stages.move(EXP, to, before.revision)
+        stages.move(ann, to, before.revision)
 
     assert raised.value.controls == before == stages.controls(EXP)
     assert _answered(judging) == [2]
@@ -70,18 +72,18 @@ def test_a_go_back_that_deletes_judgements_needs_confirmation_and_changes_nothin
 
 
 def test_a_confirmed_go_back_deletes_every_judgement_and_the_candidates_are_made_again(engine: Engine, stages: Stages, judging: Judging) -> None:
-    _in_judging_with_three_judgements(engine, stages, judging)
+    ann = _in_judging_with_three_judgements(engine, stages, judging)
 
-    stages.move(EXP, "clustering", 1, confirmed=True)
+    stages.move(ann, "clustering", 1, confirmed=True)
     assert stages.controls(EXP).go_back[0].deletes_judgements == 0
-    stages.move(EXP, "judging", 2)
+    stages.move(ann, "judging", 2)
 
     assert _answered(judging) == [0]
 
 
 def test_a_go_back_from_judging_with_no_judgements_moves_without_confirmation(engine: Engine, stages: Stages, judging: Judging) -> None:
-    arrange(engine)
-    stages.move(EXP, "judging", 0)
+    ann = arrange(engine)["ann"]
+    stages.move(ann, "judging", 0)
     judging.turn(EXP, "ann", "sad")
 
-    assert stages.move(EXP, "clustering", 1).stage == "clustering"
+    assert stages.move(ann, "clustering", 1).stage == "clustering"

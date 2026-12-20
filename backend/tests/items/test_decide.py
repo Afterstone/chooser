@@ -18,7 +18,7 @@ def written(items: Items, people: Mapping[str, Me], stages: Stages) -> None:
     items.change(people["bob"], Write("tea"))
     items.change(people["cat"], Write("coffee"))
     items.change(people["bob"], Write("cake"))
-    move(stages, "review")
+    move(stages, people["ann"], "review")
 
 
 def decisions(items: Items, me: Me) -> dict[str, str]:
@@ -129,7 +129,7 @@ def test_deciding_an_unknown_item_decides_nothing(items: Items, ann: Me) -> None
 
 def test_deciding_another_experiments_item_is_not_found(engine: Engine, items: Items, ann: Me, stages: Stages) -> None:
     other = arrange(engine, experiment="other", participants=("dan",), axes=(("mad", "Madder?"),), stage="review", items=("elsewhere",))
-    move(stages, "review")
+    move(stages, ann, "review")
 
     with pytest.raises(NotFound):
         items.change(ann, Decide((row(items.view(other["dan"]), "elsewhere").seen,), "rejected"))
