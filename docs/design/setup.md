@@ -153,7 +153,7 @@ Three calls serve the frequent callers, four serve Home, and one function serves
   - It is one indexed read on `participant.token`, in a plain `BEGIN`, and it never writes. There is no cache, so a removal takes effect on the next request.
   - An unknown token, a removed Participant's token and another Experiment's token all raise the same `UnknownLink`, which reveals nothing.
   - It doesn't require the Participant to have joined, because someone who hasn't joined needs `view` and `Join`. Outside Setup everyone has joined, because the Stage module blocks Setup → Brainstorm until they have.
-- **`change` takes the actor.** This departs from Stage and Judging, which leave roles to the handlers. Setup is where roles themselves change, and `Join` acts on the caller, so the role is checked under the write lock. `change` reloads the actor there instead of trusting the `Me` from `who`.
+- **`change` takes the actor.** As with [Stage moves](./stage.md#invariants), it reloads the actor under the write lock. The role in `Me` can change after `who` returns.
 - **`change` is one serialised step.** It runs in a single `BEGIN IMMEDIATE` through `chooser.db.transaction`. In order, it:
   1. reloads the actor, or raises `UnknownLink`;
   2. checks the role: everything except `Join` needs a Facilitator, or it raises `NotFacilitator`;
@@ -260,7 +260,7 @@ def facilitator(me: Annotated[Me, Depends(participant)]) -> Me:
         raise NotFacilitator(None)
     return me
 
-# The Experiment screen: one read, and one route per kind of change, all through `change`
+# Domain calls shown before the HTTP adapter projects ExperimentView to ExperimentOut.
 @router.get("/e/{eid}")
 def experiment(me=Depends(participant)) -> ExperimentView:
     return setup.view(me)
@@ -289,7 +289,7 @@ def link(eid: str, token: str) -> str:
 @app.exception_handler(SetupError)
 def setup_error(request, e: SetupError) -> JSONResponse:
     status = {UnknownLink: 401, NotFound: 404, NotFacilitator: 403, Invalid: 422}.get(type(e), 409)
-    return JSONResponse({"error": type(e).__name__, "view": e.view, "problems": getattr(e, "problems", ())}, status_code=status)
+    return JSONResponse(setup_error_body(e), status_code=status)  # project views as on success
 
 # Clustering, later, inside its own write transaction
 if not ai_consent(session, eid, settings.ai_provider_name()).remote_allowed:
@@ -299,9 +299,9 @@ if not ai_consent(session, eid, settings.ai_provider_name()).remote_allowed:
 The link is `<share_url>/e/<eid>#k=<token>`:
 
 - The fragment is never sent to the server, so the token stays out of server logs and Referer headers.
-- The SPA moves the token into `localStorage`, keyed by Experiment, and strips the fragment with `history.replaceState`, so a projected address bar never shows it.
+- The SPA stores the token in `sessionStorage`, keyed by Experiment, and immediately strips the fragment with `history.replaceState`. Reloads retain the identity. Opening a different link in another tab leaves the first tab unchanged. After closing the tab, a Participant may need their link again.
 - Every API call sends `Authorization: Bearer <token>`. The SSE stream uses a fetch-based EventSource so it can send the header too.
-- The "hide controls" toggle also hides `Person.token`.
+- The [HTTP adapter](./application.md#experiment) converts `Person.token` to a personal link or null in success and error views. The "hide controls" toggle hides links too. The same design describes draft recovery and identity changes.
 
 ```python
 # tests/builder.py: the Setup part of `arrange` goes through the real module.
