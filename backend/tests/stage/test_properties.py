@@ -60,7 +60,7 @@ def test_every_sequence_of_moves_keeps_the_stage_revision_and_candidates_consist
     judging = new_judging(engine, StepClock(), np.random.default_rng(0))
     events: list[tuple[str, Event]] = []
     stages = Stages(engine, judging, lambda e, ev: events.append((e, ev)))
-    arrange(engine, items=ITEMS)
+    ann = arrange(engine, items=ITEMS)["ann"]
     stage: Stage = "clustering"
     revision = 0
     reached: set[Stage] = {stage}
@@ -75,7 +75,7 @@ def test_every_sequence_of_moves_keeps_the_stage_revision_and_candidates_consist
         if expected is None and which == "current" and stage in ("judging", "results") and to not in ("judging", "results"):
             gone_back = True
         if expected is None:
-            controls = stages.move(EXP, cast("Stage", to), sent, confirmed=confirmed)
+            controls = stages.move(ann, cast("Stage", to), sent, confirmed=confirmed)
             if which == "current":
                 stage, revision = cast("Stage", to), revision + 1
                 assert events == [(EXP, Event("stage_changed"))]
@@ -83,7 +83,7 @@ def test_every_sequence_of_moves_keeps_the_stage_revision_and_candidates_consist
                 assert events == []
         else:
             with pytest.raises(expected) as raised:
-                stages.move(EXP, cast("Stage", to), sent, confirmed=confirmed)
+                stages.move(ann, cast("Stage", to), sent, confirmed=confirmed)
             controls = raised.value.controls
             assert events == []
 

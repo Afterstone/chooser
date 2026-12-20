@@ -69,7 +69,7 @@ class Stages:
     def __init__(self, engine: Engine, hook: StageHook, publish: Publish): ...
 
     def controls(self, experiment: ExperimentId) -> Controls: ...
-    def move(self, experiment: ExperimentId, to: Stage, revision: int, *, confirmed: bool = False) -> Controls: ...
+    def move(self, actor: Me, to: Stage, revision: int, *, confirmed: bool = False) -> Controls: ...
 
 class StageError(Exception):
     controls: Controls | None           # fresh controls, so the UI can render straight from the error body; None for NotFound
@@ -96,7 +96,7 @@ One read and one write, and both return `Controls`. The frontend renders `Contro
   - Clustering → Judging: at least two Candidates.
   - Brainstorm → Review and Judging → Results have none. Advancing to Review with no Items is allowed, and is blocked at Review → Clustering.
 - **`move` is one serialised step.** It runs in a single `BEGIN IMMEDIATE` transaction, which the module issues on its own connection, the same way Judging does. In order, it:
-  1. loads the Experiment, or raises `NotFound`;
+   1. reloads the Participant for `actor.participant` in `actor.experiment`, verifies membership and Facilitator status, then loads that Experiment;
   2. compares `revision` with the stored one. If they differ:
      - if the Stage is already `to`, it is a duplicate click, or two Facilitators clicking the same button: return `controls`, write nothing and publish nothing;
      - otherwise raise `StaleControls`;
@@ -123,20 +123,22 @@ One read and one write, and both return `Controls`. The frontend renders `Contro
   - The same function gives the `too_few_candidates` count, so the blocker and the result always agree.
 - **Candidates exist only in Judging and Results.** In earlier Stages Clustering can change Clusters freely, without foreign keys from Candidates.
 - **`controls` is a snapshot read** inside a plain `BEGIN`, and writes nothing. It shows counts only, never names or who wrote what ([ADR 0002](../adr/0002-authorship-is-never-revealed.md)).
-- **Who may move.** Only Facilitators. The request handlers check this with `Depends(facilitator)`, as with Judging's dashboard. The module takes no actor.
+- **Who may move.** Only Facilitators. The handler passes Setup's `Me` to `move`. Recheck the current role under the write lock before even handling duplicate moves. A removal or demotion that commits first denies the move. The [HTTP release limit](./application.md) applies separately to exposed targets.
 - **What other modules must do.** Every write that depends on the Stage, such as Item edits, decisions, Endorsements, Cluster edits, joins and Judgements, checks the Stage inside its own write transaction, as Judging's `turn` does. Otherwise a write can land just after a move commits, for example a Cluster drag after the Candidates were made.
 
 ### Error modes
 
 | Error | When | HTTP |
 |---|---|---|
+| `setup.UnknownLink` | Actor removed or outside the Experiment | 401 |
+| `setup.NotFacilitator` | Actor lacks the role under the write lock | 403 |
 | `NotFound` | Unknown Experiment | 404 |
 | `Unreachable` | `to` is the current Stage, a later Stage than the next one, Setup from Judging or Results, or not a Stage at all | 422 |
 | `Blocked` | An Advance whose requirements aren't met | 409 |
 | `ConfirmationRequired` | A Go back that deletes Judgements, without `confirmed=True` | 409 |
 | `StaleControls` | Someone else moved the Stage since these controls were rendered | 409 |
 
-Every error except `NotFound` carries fresh `Controls` for the response body. Errors raised by the hook are bugs: everything is rolled back and they surface as 500. The mapping to HTTP lives in the request handlers, not in this module.
+Authorization failures and `NotFound` carry no controls. Other Stage refusals carry fresh `Controls`. Errors raised by the hook roll back the move and surface as 500. The request handlers map errors to HTTP.
 
 ### Performance
 
@@ -150,14 +152,15 @@ broadcaster = SseBroadcaster()
 judging = Judging(engine, REGISTRY, broadcaster.publish, clock, rng)
 stages = Stages(engine, hook=judging, publish=broadcaster.publish)
 
-# Facilitator Stage controls
+# Facilitator Stage controls. The HTTP adapter filters release targets on reads,
+# writes and errors; these examples show the underlying domain calls.
 @router.get("/e/{eid}/stage")
 def controls(eid, me=Depends(facilitator)) -> Controls:
     return stages.controls(eid)
 
 @router.post("/e/{eid}/stage")
 def move(eid, body: MoveIn, me=Depends(facilitator)) -> Controls:   # MoveIn: to, revision, confirmed=False
-    return stages.move(eid, body.to, body.revision, confirmed=body.confirmed)
+    return stages.move(me, body.to, body.revision, confirmed=body.confirmed)
 
 @app.exception_handler(StageError)
 def stage_error(request, e: StageError) -> JSONResponse:
@@ -176,9 +179,9 @@ async function click(t: Target) {
 
 ```python
 # Tests (tests/builder.py): `arrange` makes Accepted Items and Clusters, and no Candidate rows
-def move_stage(engine, judging, to: Stage, *, experiment=EXP) -> Controls:
+def move_stage(engine, judging, actor: Me, to: Stage) -> Controls:
     stages = Stages(engine, judging, lambda _e, _ev: None)
-    return stages.move(experiment, to, stages.controls(experiment).revision, confirmed=True)
+    return stages.move(actor, to, stages.controls(actor.experiment).revision, confirmed=True)
 
 # Atomicity, with a probe hook
 class Exploding:
@@ -186,7 +189,7 @@ class Exploding:
     def judgement_count(self, session, experiment): return 0
 
 with pytest.raises(RuntimeError):
-    Stages(engine, Exploding(), lambda e, ev: events.append((e, ev))).move(EXP, "judging", revision)
+    Stages(engine, Exploding(), lambda e, ev: events.append((e, ev))).move(actor, "judging", revision)
 assert stages.controls(EXP).stage == "clustering" and events == []
 ```
 
@@ -216,7 +219,7 @@ No clock and no random source: the module stores no times and makes no random ch
 | `experiment.stage`, `experiment.stage_revision` (new) | **Stage** | The only writer. Every other module reads `stage` in its own transaction. |
 | `candidate` | **Stage** | The only writer. Judging reads it. |
 | `axis` | Setup | Counts them. |
-| `participant`: `contributing`, `joined_at` (new, null until joined) | Setup | Counts contributing Participants and those not joined. A removed Participant's row is deleted, so it isn't counted. |
+| `participant`: `id`, `experiment_id`, `facilitator`, `contributing`, `joined_at` | Setup | Rechecks membership and role, counts Contributors and Participants yet to join. |
 | `item`: `decision` (new: `pending` by default, `accepted`, `rejected`), `created_at` (new, required), `cluster_id` | Brainstorm, Review and Clustering | Reads `decision`, `created_at` and `cluster_id`. |
 | `cluster` | Clustering | Reads names and members. |
 | `served`, `judging_axis`, `axis_done` | Judging | Never touched. They are changed and counted only through the hook. |
@@ -242,6 +245,7 @@ The `chooser.db` docstring, which says the Stage module will own all the shared 
   - with the real `Judging`: the Quota sees the Candidates, and a Go back deletes everything without a foreign-key error;
   - with a probe hook: a hook that raises rolls back the Stage and the Candidates, and nothing is published.
 - **Concurrency:** two threads making the same move with the same revision move once, call the hook once and publish once.
+- Resolve an actor, then remove or demote them through Setup before `move`. Expect `UnknownLink` or `NotFacilitator` respectively, no controls, no hook call and no Stage event.
 
 ## Left out on purpose
 
@@ -252,6 +256,5 @@ The `chooser.db` docstring, which says the Stage module will own all the shared 
 | Checking "the Stage I saw" instead of a revision | A delayed retry of a Go back could delete Judgements twice. |
 | Confirming each loss by name | There is one kind of loss, Judgements. Revisit when a second appears. |
 | A `current()` read | The Stage is a column on the Experiment, which every client already reads. |
-| Taking the acting Facilitator | The handler checks the role, as with Judging. Nothing records who moved the Stage in v1. |
 | A data payload on `stage_changed` | Events are notifications only. Clients refetch. |
 | Counting Judgements in the Stage module | `served` is private to Judging. `judgement_count` keeps it there. |

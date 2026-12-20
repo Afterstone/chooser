@@ -93,7 +93,7 @@ class Run:
 
     def move(self, to: Stage) -> None:
         try:
-            self.stages.move(EXP, to, self.stages.controls(EXP).revision)
+            self.stages.move(self.people["ann"], to, self.stages.controls(EXP).revision)
             self.outcomes.add(f"moved to {to}")
         except StageError:
             pass

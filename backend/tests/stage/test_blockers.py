@@ -64,11 +64,11 @@ def test_judging_to_results_has_no_blockers(engine: Engine, judging: Judging, st
 
 
 def test_a_blocked_advance_is_refused_and_changes_nothing(engine: Engine, stages: Stages, events: list[tuple[str, Event]]) -> None:
-    arrange(engine, stage="review", decisions={"x": "pending"})
+    ann = arrange(engine, stage="review", decisions={"x": "pending"})["ann"]
     before = stages.controls(EXP)
 
     with pytest.raises(Blocked) as raised:
-        stages.move(EXP, "clustering", before.revision)
+        stages.move(ann, "clustering", before.revision)
 
     assert raised.value.controls == before == stages.controls(EXP)
     assert events == []

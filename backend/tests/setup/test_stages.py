@@ -13,7 +13,7 @@ def brainstorm(setup: Setup, stages: Stages, ann: Me) -> None:
     """Moves the ann's Experiment from Setup to Brainstorm through the real Stage module."""
     setup.change(ann, Configure(Config((SAD,)), revision=0))
     setup.change(ann, Join())
-    stages.move(ann.experiment, "brainstorm", 0)
+    stages.move(ann, "brainstorm", 0)
 
 
 @pytest.mark.parametrize(
@@ -42,7 +42,7 @@ def test_setup_only_changes_are_refused_after_setup(
 
 def test_setup_only_changes_work_again_after_going_back_to_setup(setup: Setup, stages: Stages, ann: Me) -> None:
     brainstorm(setup, stages, ann)
-    stages.move(ann.experiment, "setup", 1)
+    stages.move(ann, "setup", 1)
 
     assert [p.name for p in setup.change(ann, AddParticipant("Bob")).people] == ["Ann", "Bob"]
 
@@ -68,7 +68,7 @@ def test_removing_an_author_keeps_their_items(engine: Engine, setup: Setup, stag
 
     setup.change(ann, RemoveParticipant("bob"))
     brainstorm(setup, stages, ann)
-    controls = stages.move("exp", "review", 1)
+    controls = stages.move(ann, "review", 1)
 
     assert controls.advance is not None
     assert controls.advance.blockers == ()

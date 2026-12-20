@@ -23,16 +23,16 @@ def bob_removed(items: Items, setup: Setup, people: Mapping[str, Me], stages: St
     Brainstorm."""
     items.change(people["bob"], Write("tea"))
     items.change(people["ann"], Write("coffee"))
-    move(stages, "review")
+    move(stages, people["ann"], "review")
     items.change(people["bob"], Endorse(row(items.view(people["bob"]), "coffee").seen, value=True))
-    move(stages, "setup")
+    move(stages, people["ann"], "setup")
     setup.change(people["ann"], RemoveParticipant("bob"))
-    move(stages, "brainstorm")
+    move(stages, people["ann"], "brainstorm")
 
 
 @pytest.mark.usefixtures("bob_removed")
 def test_a_removed_authors_items_stay_and_are_no_ones(items: Items, stages: Stages, people: Mapping[str, Me]) -> None:
-    move(stages, "review")
+    move(stages, people["ann"], "review")
 
     for me in ("ann", "cat", "fay"):
         assert not row(items.view(people[me]), "tea").mine
@@ -41,14 +41,14 @@ def test_a_removed_authors_items_stay_and_are_no_ones(items: Items, stages: Stag
 
 @pytest.mark.usefixtures("bob_removed")
 def test_a_removed_authors_endorsements_go_with_them(items: Items, stages: Stages, ann: Me) -> None:
-    move(stages, "review")
+    move(stages, ann, "review")
 
     assert row(items.view(ann), "coffee").endorsements == Tally(0, 0, None)
 
 
 @pytest.mark.usefixtures("bob_removed")
 def test_in_review_only_facilitators_may_edit_a_removed_authors_items(items: Items, stages: Stages, ann: Me, cat: Me) -> None:
-    move(stages, "review")
+    move(stages, ann, "review")
     tea = row(items.view(cat), "tea")
 
     assert tea.can_edit is False

@@ -112,14 +112,16 @@ One GitHub repo containing `backend/` and `frontend/`.
 
 ### Backend
 - Python, managed with uv: FastAPI, SQLModel, Alembic, SQLite (WAL mode), numpy/scipy, DSPy, python-dotenv.
-- One uvicorn process listening on `0.0.0.0`. It serves the built React app and prints the share URL on the local network when it starts.
+- One Uvicorn process serves the built React app and prints the selected URL. Shared runs bind `0.0.0.0`; localhost-only runs bind `127.0.0.1`. The [application design](./docs/design/application.md#wiring-and-verification) covers address selection and restart after a network change.
+- The [first HTTP release](./docs/design/application.md) covers Home, Setup and a Brainstorm holding screen with Go back to Setup. The full v1 Stage sequence above remains the target.
 - REST JSON API plus one SSE stream per Experiment.
   - Events are notifications only, telling clients what to refetch: `stage_changed`, `item_updated`, `cluster_updated`, `participant_status`, `confidence_updated`, …
   - SSE subscribers are kept in memory, behind a broadcast interface so they can later be moved to Postgres LISTEN/NOTIFY or Redis.
 
 ### Frontend
 - Vite, React, strict TypeScript, managed with pnpm.
-- TanStack Query, with a TypeScript client generated from the OpenAPI spec by [Hey API](https://heyapi.dev).
+- The bundled app ships with the backend and uses unversioned `/api`. Generate OpenAPI and the [Hey API](https://heyapi.dev) TypeScript client with TanStack Query options before frontend checks. Both generated artifacts stay outside Git.
+- [Personal links](./docs/design/setup.md#usage) establish a tab-scoped identity in `sessionStorage`. During stream interruptions the app shows reconnecting, keeps HTTP actions available and refreshes active views on reconnect.
 - dnd-kit for dragging in Clustering, D3 drawing to SVG for the charts.
 - Facilitator screens have a "hide controls" toggle for projecting.
 
